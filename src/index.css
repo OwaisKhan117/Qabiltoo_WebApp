@@ -1,0 +1,158 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@font-face {
+  font-family: "Playfair Display";
+  src: url("/fonts/playfair_display.ttf") format("truetype");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  src: url("/fonts/plus_jakarta_sans.ttf") format("truetype");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --q-primary: #0B5345;
+  --q-on-primary: #FFFFFF;
+  --q-primary-deep: #073B31;
+  --q-primary-mid: #146C5B;
+  --q-primary-container: #D7ECE7;
+  --q-on-primary-container: #052E26;
+
+  --q-gold: #D4AF37;
+  --q-secondary: #8C6B10;
+  --q-on-secondary: #FFFFFF;
+  --q-secondary-container: #F7EBC4;
+  --q-on-secondary-container: #332500;
+
+  --q-bg: #FBF7F0;
+  --q-on-bg: #172521;
+  --q-surface: #FFFFFF;
+  --q-on-surface: #172521;
+  --q-surface-variant: #F3ECE0;
+  --q-on-surface-variant: #4F625B;
+  --q-outline: #DFD6C5;
+  --q-outline-variant: #EBE3D5;
+
+  --q-error: #B3261E;
+  --q-on-error: #FFFFFF;
+  --q-error-container: #F9DEDC;
+  --q-on-error-container: #410E0B;
+
+  --q-tier-blue-fg: #155CA8;
+  --q-tier-blue-bg: #E6F0FC;
+  --q-tier-green-fg: #0D6B4A;
+  --q-tier-green-bg: #E0F3EB;
+  --q-tier-gold-fg: #8C6B10;
+  --q-tier-gold-bg: #FAF0CE;
+}
+
+.dark {
+  --q-primary: #56C9AE;
+  --q-on-primary: #00382D;
+  --q-primary-deep: #0B4E40;
+  --q-primary-mid: #7AD9C2;
+  --q-primary-container: #0B4E40;
+  --q-on-primary-container: #C5F4E8;
+
+  --q-gold: #E8C864;
+  --q-secondary: #E8C864;
+  --q-on-secondary: #3A2B00;
+  --q-secondary-container: #4F3E0A;
+  --q-on-secondary-container: #F7EBC4;
+
+  --q-bg: #0B1512;
+  --q-on-bg: #F2EFE9;
+  --q-surface: #12211D;
+  --q-on-surface: #F2EFE9;
+  --q-surface-variant: #1A2E28;
+  --q-on-surface-variant: #B5C5BF;
+  --q-outline: #2B413A;
+  --q-outline-variant: #1F332D;
+
+  --q-error: #F2B8B5;
+  --q-on-error: #601410;
+  --q-error-container: #601410;
+  --q-on-error-container: #F9DEDC;
+
+  --q-tier-blue-fg: #90C2FF;
+  --q-tier-blue-bg: #122947;
+  --q-tier-green-fg: #7CE0B9;
+  --q-tier-green-bg: #0D3527;
+  --q-tier-gold-fg: #F0D273;
+  --q-tier-gold-bg: #3D3008;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--q-bg);
+    color: var(--q-on-bg);
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    min-height: 100%;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-serif-display {
+    font-family: "Playfair Display", Georgia, serif;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--q-gold);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes qabiltoo-pulse-orbit {
+  0%,
+  100% {
+    transform: rotateY(0deg) scale(1);
+  }
+  50% {
+    transform: rotateY(14deg) scale(1.03);
+  }
+}
+
+@keyframes qabiltoo-seal-pop {
+  0% {
+    transform: scale(0.75) rotate(-8deg);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.04) rotate(2deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+.animate-qabiltoo-orbit {
+  animation: qabiltoo-pulse-orbit 5s ease-in-out infinite;
+}
+
+.animate-qabiltoo-seal {
+  animation: qabiltoo-seal-pop 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-qabiltoo-orbit,
+  .animate-qabiltoo-seal {
+    animation: none !important;
+  }
+}
