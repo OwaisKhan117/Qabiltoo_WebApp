@@ -132,15 +132,15 @@ test.describe("Qabiltoo Website Parity & Responsive Verification", () => {
     await expect(page.getByText(/Guardian-Aware Mode/i)).toBeVisible();
   });
 
-  test("Demo Admin Console 7 tabs and AI Matchmaker UI render cleanly", async ({ page }) => {
+  test("Footer Admin Login link opens /a3b1 with noindex and clean branding", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto(`${BASE_URL}/admin/demo`, { waitUntil: "networkidle" });
+    await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
+    await page.getByRole("link", { name: "Admin Login" }).click();
+    await expect(page).toHaveURL(`${BASE_URL}/a3b1`);
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
-    await expect(page.getByRole("heading", { name: "Qabiltoo Command Desk" })).toBeVisible();
-
-    for (const tab of ["CRM", "Unlimited Leads", "Members", "Verifications", "Moderation", "Content"]) {
-      await page.getByRole("button", { name: tab, exact: true }).click();
-    }
-    await page.screenshot({ path: "test-results/admin-demo.png" });
+    await expect(page.getByRole("heading", { name: /Qabiltoo Admin Login/i })).toBeVisible();
+    await expect(page.locator("body")).not.toContainText("enable_profiler");
+    await expect(page.locator("body")).not.toContainText("Nikah Forever");
+    await page.screenshot({ path: "test-results/admin-login.png" });
   });
 });

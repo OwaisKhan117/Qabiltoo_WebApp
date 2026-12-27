@@ -6,7 +6,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runMatchmakerAi, type AiDirectoryProfile, type AssistantTurnHistory } from "./server/ai.ts";
+import { getAdminPath, isDemoModeEnabled, requireStaff } from "./server/adminAuth.ts";
+import { adminRouter } from "./server/adminRoutes.ts";
+import { createRazorpayOrder, verifyRazorpayWebhookSignature } from "./server/razorpayAndWati.ts";
 import {
+  calculateProfileCompletionPercent,
   checkLockout,
   createOtpChallenge,
   db,
@@ -28,8 +32,24 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 app.set("trust proxy", 1);
 
-app.use(express.json({ limit: "8mb" }));
+// Preserve rawBody for Razorpay webhook HMAC verification
+app.use(
+  express.json({
+    limit: "8mb",
+    verify: (req, _res, buf) => {
+      (req as Request & { rawBody?: Buffer }).rawBody = buf;
+    },
+  }),
+);
 app.use(cookieParser());
+
+// Baseline security headers (avoid X-Frame-Options to preserve iframe preview support)
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  next();
+});
 
 const SESSION_COOKIE = "qabiltoo_session";
 const OAUTH_STATE_COOKIE = "qabiltoo_oauth_state";
@@ -254,14 +274,24 @@ ${publicRoutes
   res.type("application/xml").send(xml);
 });
 
-// --- Public Landing Data (zero private fields) ---
+// --- Public Config & Landing Data (zero private fields) ---
+app.get("/api/public/config", async (_req, res) => {
+  const store = await db.readStore();
+  res.json({
+    adminPath: getAdminPath(),
+    demoMode: isDemoModeEnabled(),
+    frontendPages: store.adminSettings.frontendPages,
+    paymentPricing: store.adminSettings.payments,
+  });
+});
+
 app.get("/api/public/landing", async (_req, res) => {
   const store = await db.readStore();
   const sampleProfiles = store.profiles
     .filter((p) => p.active && p.role !== "admin" && p.featured)
     .slice(0, 8)
     .map((p) => sanitizeProfileForViewer(p, null, false));
-  const stories = store.stories.filter((s) => s.approved);
+  const stories = store.stories.filter((s) => s.approved || s.status === "APPROVED");
   res.json({ sampleProfiles, stories });
 });
 
@@ -398,7 +428,34 @@ app.post("/api/auth/signin-password", async (req, res) => {
 
   const outcome = await db.mutate((store) => {
     const lock = checkLockout(store, parsed.normalized);
-    if (!lock.allowed) return { status: 429, error: lock.error };
+    if (!lock.allowed) {
+      const matchedUser = store.users.find(
+        (u) =>
+          (parsed.type === "email" && u.email.toLowerCase() === parsed.normalized) ||
+          (parsed.type === "phone" && u.phone === parsed.normalized),
+      );
+      if (matchedUser) {
+        const recent = store.callBackRequests.some(
+          (cb) => cb.memberId === matchedUser.id && cb.type === "suspicious" && Date.now() - cb.createdAt < 600_000,
+        );
+        if (!recent) {
+          const now = Date.now();
+          store.callBackRequests.unshift({
+            id: `cb_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`,
+            memberId: matchedUser.id,
+            type: "suspicious",
+            status: "OPEN",
+            assignedStaffId: null,
+            eName: "",
+            notes: `Triggered by 5 failed login attempts (${parsed.normalized})`,
+            seen: false,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+      }
+      return { status: 429, error: lock.error };
+    }
 
     const user = store.users.find(
       (u) =>
@@ -915,6 +972,7 @@ app.post("/api/profile", async (req, res) => {
       waliActive: Boolean(body.waliActive ?? existing?.waliActive ?? true),
       tier: existing?.tier || "BLUE",
       trustScore: existing?.trustScore || 75,
+      completionPercent: 0,
       bio: String(body.bio || existing?.bio || ""),
       partnerPreference: String(body.partnerPreference || existing?.partnerPreference || ""),
       familySummary: String(body.familySummary || existing?.familySummary || ""),
@@ -929,6 +987,8 @@ app.post("/api/profile", async (req, res) => {
         ? body.photoGallery.slice(0, 3).map(String)
         : existing?.photoGallery || [],
       photoPrivacy: String(body.photoPrivacy || existing?.photoPrivacy || "private"),
+      photoHash: existing?.photoHash || `phash_${user.id}`,
+      idNumberHash: existing?.idNumberHash || `idhash_${user.id}`,
       membershipTier: existing?.membershipTier || "Free",
       contactVisibility: String(body.contactVisibility || existing?.contactVisibility || "after_accept"),
       role: user.isAdmin ? "admin" : "member",
@@ -936,12 +996,27 @@ app.post("/api/profile", async (req, res) => {
       featured: existing?.featured ?? false,
       idStatus: body.idDeferred ? "DEFERRED" : existing?.idStatus || "NOT_SUBMITTED",
       idDeferred: Boolean(body.idDeferred ?? existing?.idDeferred ?? false),
+      memberCode: existing?.memberCode || `QB${String(1001 + store.profiles.length)}`,
+      approvalStatus: existing?.approvalStatus || "PENDING",
+      otpVerified: existing?.otpVerified ?? Boolean(user.phone),
+      blockedContact: existing?.blockedContact ?? false,
+      assistedOptIn: existing?.assistedOptIn ?? false,
+      assistedPredictionScore: existing?.assistedPredictionScore ?? 55,
+      rejectedReason: existing?.rejectedReason || "",
+      autoCloseReason: existing?.autoCloseReason || "",
+      deletedAt: existing?.deletedAt ?? null,
+      autoClosedAt: existing?.autoClosedAt ?? null,
+      approvedByStaffId: existing?.approvedByStaffId ?? null,
+      approvedByName: existing?.approvedByName ?? null,
+      approvedAt: existing?.approvedAt ?? null,
+      lastLoginAt: now,
       contactEmail: String(body.contactEmail || user.email || existing?.contactEmail || ""),
       contactPhone: String(body.contactPhone || user.phone || existing?.contactPhone || ""),
       isSeededDemo: false,
       createdAt: existing?.createdAt || now,
       updatedAt: now,
     };
+    nextProfile.completionPercent = calculateProfileCompletionPercent(nextProfile);
 
     store.profiles = store.profiles.filter((p) => p.ownerId !== user.id && p.id !== user.id);
     store.profiles.unshift(nextProfile);
@@ -1433,6 +1508,20 @@ app.post("/api/leads", async (req, res) => {
       updatedAt: now,
     });
 
+    if (stage === "VISITOR" && me) {
+      const ua = (req.get("user-agent") || "").toLowerCase();
+      const device = ua.includes("android") ? "Android" : ua.includes("iphone") || ua.includes("ipad") ? "iOS" : "Web";
+      store.planVisits.unshift({
+        id: `pv_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`,
+        memberId: me.id,
+        device,
+        seen: false,
+        seenByStaffId: null,
+        eName: "",
+        visitedAt: now,
+      });
+    }
+
     if (stage === "PURCHASED" && planName) {
       if (me) {
         me.membershipTier = planName.includes("Unlimited")
@@ -1467,7 +1556,128 @@ app.post("/api/leads", async (req, res) => {
   res.json({ ok: true });
 });
 
-app.post("/api/support", (req, res) => {
+// Member Plan Page / Suspicious Activity Callback Request
+app.post("/api/callbacks", async (req, res) => {
+  const user = await requireAuth(req, res);
+  if (!user) return;
+  const typeRaw = String(req.body?.type || "Plan Page");
+  const type = typeRaw === "suspicious" ? "suspicious" : typeRaw === "Support" ? "Support" : "Plan Page";
+  const notes = String(req.body?.notes || "").trim().slice(0, 400);
+
+  const created = await db.mutate((store) => {
+    const me = store.profiles.find((p) => p.ownerId === user.id || p.id === user.id);
+    const now = Date.now();
+    const cb = {
+      id: `cb_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`,
+      memberId: me?.id || user.id,
+      type: type as "Plan Page" | "suspicious" | "Support",
+      status: "OPEN" as const,
+      assignedStaffId: null,
+      eName: "",
+      notes: notes || "Member requested callback from Qabiltoo Plans page.",
+      seen: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    store.callBackRequests.unshift(cb);
+    return cb;
+  });
+  res.json({ callback: created });
+});
+
+// Razorpay Order Create & Idempotent HMAC Webhook Verification
+app.post("/api/payments/razorpay/order", async (req, res) => {
+  const user = await requireAuth(req, res);
+  if (!user) return;
+  const plan = String(req.body?.plan || "Unlimited Plan - Until You Marry");
+  const amount = Math.max(1, Number(req.body?.amount) || 6999);
+  const currency = String(req.body?.currency || "INR").toUpperCase() === "SAR" ? "SAR" : "INR";
+  const couponCode = req.body?.couponCode ? String(req.body.couponCode).trim().toUpperCase() : null;
+
+  const order = await createRazorpayOrder({
+    amountMajor: amount,
+    currency,
+    receipt: `qb_${Date.now()}`,
+    notes: { uid: user.id, plan },
+  });
+
+  await db.mutate((store) => {
+    const me = store.profiles.find((p) => p.ownerId === user.id || p.id === user.id);
+    const now = Date.now();
+    store.paymentOrders.unshift({
+      id: `pay_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`,
+      orderCode: `ORD-QB-${String(9000 + store.paymentOrders.length + 1)}`,
+      memberId: me?.id || user.id,
+      plan,
+      amount,
+      currency,
+      gateway: "razorpay",
+      gatewayOrderId: order.orderId,
+      gatewayPaymentId: null,
+      status: "pending razorpay_checkout",
+      type: couponCode ? "Live Discount" : "Direct",
+      couponCode,
+      staffId: null,
+      eName: "",
+      notes: "",
+      seen: false,
+      percentSnapshot: me?.completionPercent || 45,
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  res.json(order);
+});
+
+app.post("/api/webhooks/razorpay", async (req, res) => {
+  const signature = String(req.get("x-razorpay-signature") || "");
+  const rawBody = (req as Request & { rawBody?: Buffer }).rawBody || JSON.stringify(req.body || {});
+  if (!verifyRazorpayWebhookSignature(rawBody, signature)) {
+    res.status(401).json({ error: "Invalid Razorpay webhook signature." });
+    return;
+  }
+
+  const event = String(req.body?.event || "");
+  const paymentEntity = req.body?.payload?.payment?.entity;
+  const gatewayOrderId = String(paymentEntity?.order_id || req.body?.orderId || "");
+  const gatewayPaymentId = String(paymentEntity?.id || req.body?.paymentId || "");
+
+  if (!gatewayOrderId) {
+    res.status(400).json({ error: "Missing gateway order_id." });
+    return;
+  }
+
+  const result = await db.mutate((store) => {
+    const order = store.paymentOrders.find((o) => o.gatewayOrderId === gatewayOrderId);
+    if (!order) return { notFound: true };
+    // Idempotency guard: skip duplicate webhook delivery if already finalized with same payment id
+    if (order.status === "paid razorpay_checkout" && order.gatewayPaymentId === gatewayPaymentId) {
+      return { idempotent: true, status: order.status };
+    }
+    if (event === "payment.failed") {
+      order.status = "failed details";
+    } else {
+      order.status = "paid razorpay_checkout";
+      order.gatewayPaymentId = gatewayPaymentId || order.gatewayPaymentId;
+      const m = store.profiles.find((p) => p.id === order.memberId);
+      if (m) {
+        m.membershipTier = order.plan.includes("Unlimited") ? "Unlimited" : "Gold";
+        m.updatedAt = Date.now();
+      }
+    }
+    order.updatedAt = Date.now();
+    return { idempotent: false, status: order.status };
+  });
+
+  if ("notFound" in result) {
+    res.status(404).json({ error: "Payment order not found." });
+    return;
+  }
+  res.json({ ok: true, ...result });
+});
+
+app.post("/api/support", async (req, res) => {
   const name = String(req.body?.name || "").trim();
   const email = String(req.body?.email || "").trim();
   const message = String(req.body?.message || "").trim();
@@ -1475,6 +1685,24 @@ app.post("/api/support", (req, res) => {
     res.status(400).json({ error: "Please complete your name, email, and message." });
     return;
   }
+  const user = await getRequestUser(req);
+  await db.mutate((store) => {
+    const me = user ? store.profiles.find((p) => p.ownerId === user.id || p.id === user.id) : null;
+    if (me) {
+      store.supportMessages.unshift({
+        id: `smsg_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`,
+        memberId: me.id,
+        staffId: null,
+        eName: "",
+        body: message.slice(0, 1500),
+        direction: "INBOUND",
+        starred: false,
+        isHelpMsg: true,
+        readAt: null,
+        createdAt: Date.now(),
+      });
+    }
+  });
   res.json({
     ok: true,
     message: "JazakAllahu Khayran! Your message has been received by our care team. We respond within 24 hours, insha'Allah.",
@@ -1548,20 +1776,11 @@ app.post("/api/ai/matchmaker", async (req, res) => {
   }
 });
 
-// --- Admin Operations Routes ---
-async function requireAdmin(req: Request, res: Response): Promise<DbUser | null> {
-  const user = await requireAuth(req, res);
-  if (!user) return null;
-  if (!user.isAdmin) {
-    res.status(403).json({ error: "Admin privileges required." });
-    return null;
-  }
-  return user;
-}
+// --- RBAC-Protected Admin Console Router ---
+app.use("/api/admin", adminRouter);
 
-app.post("/api/admin/verifications/:id/review", async (req, res) => {
-  const admin = await requireAdmin(req, res);
-  if (!admin) return;
+// Protect legacy ID review endpoint via strict staff RBAC (prevents non-staff access)
+app.post("/api/admin/verifications/:id/review", requireStaff("MEMBERS_WRITE"), async (req, res) => {
   const id = req.params.id;
   const decision = String(req.body?.decision || "").toUpperCase();
   if (decision !== "APPROVED" && decision !== "REJECTED") {
@@ -1582,114 +1801,6 @@ app.post("/api/admin/verifications/:id/review", async (req, res) => {
         profile.waliActive = item.targetTier === "GOLD" || profile.waliActive;
       }
       profile.updatedAt = Date.now();
-    }
-  });
-  res.json({ ok: true });
-});
-
-app.get("/api/admin/id-doc/:docId", async (req, res) => {
-  const admin = await requireAdmin(req, res);
-  if (!admin) return;
-  const store = await db.readStore();
-  const doc = store.privateIdDocs.find((d) => d.id === req.params.docId);
-  if (!doc) {
-    res.status(404).json({ error: "Private ID document not found." });
-    return;
-  }
-  res.json({ doc });
-});
-
-app.post("/api/admin/reports/:id/resolve", async (req, res) => {
-  const admin = await requireAdmin(req, res);
-  if (!admin) return;
-  const status = String(req.body?.status || "").toUpperCase();
-  if (status !== "REVIEWED" && status !== "DISMISSED") {
-    res.status(400).json({ error: "Invalid status." });
-    return;
-  }
-  await db.mutate((store) => {
-    const rep = store.reports.find((r) => r.id === req.params.id);
-    if (rep) {
-      rep.status = status;
-      rep.updatedAt = Date.now();
-    }
-  });
-  res.json({ ok: true });
-});
-
-app.post("/api/admin/stories", async (req, res) => {
-  const admin = await requireAdmin(req, res);
-  if (!admin) return;
-  const b = req.body || {};
-  const coupleNames = String(b.coupleNames || "").trim();
-  const title = String(b.title || "").trim();
-  const quote = String(b.quote || "").trim();
-  const story = String(b.story || "").trim();
-  if (!coupleNames || !title || !quote || !story) {
-    res.status(400).json({ error: "Please complete all required story fields." });
-    return;
-  }
-  const created = await db.mutate((store) => {
-    const item = {
-      id: `story_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`,
-      coupleNames,
-      title,
-      quote,
-      story,
-      city: String(b.city || "Mumbai"),
-      country: String(b.country || "India"),
-      marriedAt: String(b.marriedAt || "May 2026"),
-      featured: Boolean(b.featured ?? true),
-      approved: true,
-      imageKey: null,
-      createdAt: Date.now(),
-    };
-    store.stories.unshift(item);
-    return item;
-  });
-  res.json({ story: created });
-});
-
-app.patch("/api/admin/leads/:id", async (req, res) => {
-  const admin = await requireAdmin(req, res);
-  if (!admin) return;
-  const followUpStatus = String(req.body?.followUpStatus || "PENDING").toUpperCase();
-  const followUpNotes = String(req.body?.followUpNotes || "");
-  await db.mutate((store) => {
-    const lead = store.unlimitedLeads.find((l) => l.id === req.params.id);
-    if (lead) {
-      lead.followUpStatus = followUpStatus as "PENDING" | "CALLED" | "CONVERTED" | "NOT_INTERESTED";
-      lead.followUpNotes = followUpNotes;
-      lead.updatedAt = Date.now();
-    }
-  });
-  res.json({ ok: true });
-});
-
-app.post("/api/admin/members/:id/manage", async (req, res) => {
-  const admin = await requireAdmin(req, res);
-  if (!admin) return;
-  const id = req.params.id;
-  const tier = String(req.body?.tier || "BLUE").toUpperCase() as "BLUE" | "GREEN" | "GOLD";
-  const membershipTier = String(req.body?.membershipTier || "Free");
-  const active = Boolean(req.body?.active ?? true);
-
-  await db.mutate((store) => {
-    const profile = store.profiles.find((p) => p.id === id);
-    if (profile) {
-      profile.tier = tier;
-      profile.trustScore = tier === "GOLD" ? 96 : tier === "GREEN" ? 88 : 75;
-      profile.membershipTier = membershipTier;
-      profile.active = active;
-      profile.waliActive = tier === "GOLD" || profile.waliActive;
-      profile.updatedAt = Date.now();
-    }
-    const crm = store.crmRecords.find((c) => c.profileId === id);
-    if (crm) {
-      crm.accountStatus = active ? "ACTIVE" : "SUSPENDED";
-      if (req.body?.stage) crm.stage = String(req.body.stage);
-      if (typeof req.body?.notes === "string") crm.notes = req.body.notes;
-      crm.updatedAt = Date.now();
     }
   });
   res.json({ ok: true });

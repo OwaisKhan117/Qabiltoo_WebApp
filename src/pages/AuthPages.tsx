@@ -163,6 +163,16 @@ export function AuthScreen({ initialMode = "signin" }: { initialMode?: "signin" 
     }
   };
 
+  const [adminPath, setAdminPath] = useState("/a3b1");
+  useEffect(() => {
+    fetch("/api/public/config")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { adminPath?: string } | null) => {
+        if (d?.adminPath) setAdminPath(d.adminPath);
+      })
+      .catch(() => {});
+  }, []);
+
   return (
     <div className="min-h-screen bg-[var(--q-bg)] text-[var(--q-on-bg)] flex flex-col items-center justify-start px-4 py-6 sm:py-10">
       <div className="w-full max-w-lg space-y-5">
@@ -177,10 +187,10 @@ export function AuthScreen({ initialMode = "signin" }: { initialMode?: "signin" 
           </button>
           <button
             type="button"
-            onClick={() => navigate("/admin/demo")}
+            onClick={() => navigate(adminPath)}
             className="text-xs font-semibold text-[var(--q-secondary)] hover:underline"
           >
-            Demo Admin Preview →
+            Admin Login →
           </button>
         </div>
 

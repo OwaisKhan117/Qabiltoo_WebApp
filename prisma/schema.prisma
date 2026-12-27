@@ -1,0 +1,587 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum StaffRole {
+  SUPER_ADMIN
+  ADMIN
+  SUPPORT
+  SALES
+  VIEWER
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  DISCARDED
+  AUTO_CLOSED
+}
+
+enum VerificationTier {
+  BLUE
+  GREEN
+  GOLD
+}
+
+enum StoryStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum AiScreeningResult {
+  ACCEPTED
+  PENDING
+}
+
+model User {
+  id            String   @id
+  email         String   @unique
+  phone         String   @default("")
+  emailVerified Boolean  @default(false)
+  passwordHash  String?
+  googleLinked  Boolean  @default(false)
+  isAdmin       Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  profile        MemberProfile?
+  privateContact PrivateContact?
+
+  @@index([phone])
+}
+
+model MemberProfile {
+  id                    String           @id
+  ownerId               String           @unique
+  user                  User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  memberCode            String           @unique
+  fullName              String
+  displayName           String
+  initials              String
+  age                   Int
+  gender                String
+  height                String           @default("5 ft 6 in")
+  maritalStatus         String           @default("Never Married")
+  onBehalfOf            String           @default("self")
+  createdBy             String           @default("SELF")
+  nationality           String           @default("Indian")
+  motherTongue          String           @default("Urdu")
+  caste                 String           @default("")
+  city                  String
+  state                 String           @default("")
+  country               String           @default("India")
+  profession            String           @default("")
+  education             String           @default("")
+  income                String           @default("")
+  sect                  String           @default("Sunni")
+  religiousLevel        String           @default("Practicing")
+  maslak                String           @default("")
+  maslakOther           String           @default("")
+  sectAndPractice       String           @default("Sunni • Practicing")
+  prayerHabit           String           @default("5 times daily")
+  quranLevel            String           @default("Reads regularly")
+  hijabBeard            String           @default("Yes, mostly")
+  nikahTimeline         String           @default("Within 6–12 months")
+  openToRelocate        Boolean          @default(true)
+  waliRelation          String           @default("Father")
+  waliName              String           @default("")
+  waliActive            Boolean          @default(true)
+  tier                  VerificationTier @default(BLUE)
+  trustScore            Int              @default(75)
+  completionPercent     Int              @default(45)
+  bio                   String           @default("")
+  partnerPreference     String           @default("")
+  familySummary         String           @default("")
+  fatherName            String           @default("")
+  motherName            String           @default("")
+  brothersCount         Int              @default(0)
+  sistersCount          Int              @default(0)
+  fatherOccupation      String           @default("")
+  fatherOccupationOther String           @default("")
+  photoKey              String?
+  photoGallery          String[]         @default([])
+  photoPrivacy          String           @default("private")
+  photoHash             String?
+  idNumberHash          String?
+  membershipTier        String           @default("Free")
+  contactVisibility     String           @default("after_accept")
+  role                  String           @default("member")
+  active                Boolean          @default(true)
+  featured              Boolean          @default(false)
+  idStatus              String           @default("NOT_SUBMITTED")
+  idDeferred            Boolean          @default(false)
+  approvalStatus        ApprovalStatus   @default(PENDING)
+  otpVerified           Boolean          @default(false)
+  blockedContact        Boolean          @default(false)
+  assistedOptIn         Boolean          @default(false)
+  assistedPredictionScore Int            @default(0)
+  rejectedReason        String           @default("")
+  autoCloseReason       String           @default("")
+  deletedAt             DateTime?
+  autoClosedAt          DateTime?
+  approvedByStaffId     String?
+  approvedByName        String?
+  approvedAt            DateTime?
+  lastLoginAt           DateTime         @default(now())
+  contactEmail          String           @default("")
+  contactPhone          String           @default("")
+  isSeededDemo          Boolean          @default(true)
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  callbacks        CallBackRequest[]
+  planVisits       PlanVisit[]
+  paymentOrders    PaymentOrder[]
+  supportMessages  SupportMessage[]
+  aiScreening      AiScreening?
+  assistedPlans    AssistedPlan[]
+  assistedLogs     AssistedLog[]
+  profileShares    ProfileShare[]
+  callLogs         CallLog[]
+  crmRecord        CrmRecord?
+
+  @@index([gender])
+  @@index([city])
+  @@index([motherTongue])
+  @@index([membershipTier])
+  @@index([tier])
+  @@index([approvalStatus])
+  @@index([otpVerified])
+  @@index([active])
+  @@index([blockedContact])
+  @@index([completionPercent])
+  @@index([photoHash])
+  @@index([idNumberHash])
+  @@index([createdAt])
+}
+
+model PrivateContact {
+  userId               String        @id
+  user                 User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  email                String        @default("")
+  phone                String        @default("")
+  waliName             String        @default("")
+  waliPhone            String        @default("")
+  waliRelation         String        @default("Father")
+  includeWaliFromStart Boolean       @default(true)
+  selectedPlan         String        @default("Free Plan")
+  membershipStatus     String        @default("FREE")
+  updatedAt            DateTime      @updatedAt
+}
+
+model StaffUser {
+  id               String    @id
+  staffId          String    @unique
+  email            String    @unique
+  employeeName     String
+  role             StaffRole @default(SUPPORT)
+  passwordHash     String
+  active           Boolean   @default(true)
+  isDemo           Boolean   @default(false)
+  twoFactorSecret  String?
+  twoFactorEnabled Boolean   @default(false)
+  lastLoginAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  callbacks        CallBackRequest[]
+  planVisits       PlanVisit[]
+  paymentOrders    PaymentOrder[]
+  supportMessages  SupportMessage[]
+  assistedPlans    AssistedPlan[]
+  assistedLogs     AssistedLog[]
+  profileShares    ProfileShare[]
+  callLogs         CallLog[]
+  accessLogs       AccessLog[]
+
+  @@index([role])
+  @@index([active])
+}
+
+model CallBackRequest {
+  id              String        @id
+  memberId        String
+  member          MemberProfile @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  type            String        @default("Plan Page")
+  status          String        @default("OPEN")
+  assignedStaffId String?
+  assignedStaff   StaffUser?    @relation(fields: [assignedStaffId], references: [id], onDelete: SetNull)
+  eName           String        @default("")
+  notes           String        @default("")
+  seen            Boolean       @default(false)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([status])
+  @@index([seen])
+  @@index([type])
+  @@index([createdAt])
+}
+
+model PlanVisit {
+  id            String        @id
+  memberId      String
+  member        MemberProfile @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  device        String        @default("Web")
+  seen          Boolean       @default(false)
+  seenByStaffId String?
+  seenByStaff   StaffUser?    @relation(fields: [seenByStaffId], references: [id], onDelete: SetNull)
+  eName         String        @default("")
+  visitedAt     DateTime      @default(now())
+
+  @@index([seen])
+  @@index([device])
+  @@index([visitedAt])
+}
+
+model PaymentOrder {
+  id               String        @id
+  orderCode        String        @unique
+  memberId         String
+  member           MemberProfile @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  plan             String
+  amount           Int
+  currency         String        @default("INR")
+  gateway          String        @default("razorpay")
+  gatewayOrderId   String?       @unique
+  gatewayPaymentId String?
+  status           String        @default("pending razorpay_checkout")
+  type             String        @default("Direct")
+  couponCode       String?
+  staffId          String?
+  staff            StaffUser?    @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  eName            String        @default("")
+  notes            String        @default("")
+  seen             Boolean       @default(false)
+  percentSnapshot  Int           @default(0)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@index([status])
+  @@index([type])
+  @@index([currency])
+  @@index([percentSnapshot])
+  @@index([createdAt])
+}
+
+model SupportMessage {
+  id        String        @id
+  memberId  String
+  member    MemberProfile @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  staffId   String?
+  staff     StaffUser?    @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  eName     String        @default("")
+  body      String
+  direction String        @default("INBOUND")
+  starred   Boolean       @default(false)
+  isHelpMsg Boolean       @default(false)
+  readAt    DateTime?
+  createdAt DateTime      @default(now())
+
+  @@index([memberId])
+  @@index([starred])
+  @@index([isHelpMsg])
+  @@index([readAt])
+  @@index([createdAt])
+}
+
+model AiScreening {
+  id           String            @id
+  memberId     String            @unique
+  member       MemberProfile     @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  result       AiScreeningResult @default(PENDING)
+  score        Int               @default(0)
+  reason       String            @default("")
+  overriddenBy String?
+  modelUsed    String            @default("rules-fallback")
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  @@index([result])
+  @@index([score])
+}
+
+model AssistedPlan {
+  id                      String        @id
+  memberId                String
+  member                  MemberProfile @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  staffId                 String?
+  staff                   StaffUser?    @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  eName                   String        @default("")
+  planName                String        @default("Unlimited Assisted")
+  status                  String        @default("ACTIVE")
+  startsAt                DateTime      @default(now())
+  expiresAt               DateTime
+  preScheduledProfileIds  String[]      @default([])
+  createdAt               DateTime      @default(now())
+  updatedAt               DateTime      @updatedAt
+
+  logs AssistedLog[]
+
+  @@index([status])
+  @@index([expiresAt])
+}
+
+model AssistedLog {
+  id             String        @id
+  assistedPlanId String?
+  assistedPlan   AssistedPlan? @relation(fields: [assistedPlanId], references: [id], onDelete: SetNull)
+  memberId       String
+  member         MemberProfile @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  staffId        String?
+  staff          StaffUser?    @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  eName          String        @default("")
+  action         String
+  notes          String        @default("")
+  createdAt      DateTime      @default(now())
+
+  @@index([memberId])
+  @@index([createdAt])
+}
+
+model ProfileShare {
+  id              String        @id
+  memberId        String
+  member          MemberProfile @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  sharedProfileId String
+  recipient       String
+  recipientType   String        @default("Member")
+  channel         String        @default("wa.me")
+  sentBy          String?
+  staff           StaffUser?    @relation(fields: [sentBy], references: [id], onDelete: SetNull)
+  eName           String        @default("")
+  templateName    String        @default("Standard Halal Intro")
+  messagePreview  String
+  status          String        @default("SENT")
+  createdAt       DateTime      @default(now())
+
+  @@index([memberId])
+  @@index([channel])
+  @@index([createdAt])
+}
+
+model CallLog {
+  id                String        @id
+  memberId          String
+  member            MemberProfile @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  staffId           String?
+  staff             StaffUser?    @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  eName             String        @default("")
+  direction         String        @default("OUTBOUND")
+  channel           String        @default("tel")
+  durationSec       Int           @default(0)
+  outcome           String        @default("Connected")
+  qualityScore      Int?
+  notes             String        @default("")
+  reviewedByStaffId String?
+  createdAt         DateTime      @default(now())
+
+  @@index([direction])
+  @@index([staffId])
+  @@index([qualityScore])
+  @@index([createdAt])
+}
+
+model AccessLog {
+  id        String     @id
+  staffId   String?
+  staff     StaffUser? @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  staffName String
+  role      String
+  action    String
+  resource  String
+  targetId  String     @default("")
+  ip        String     @default("0.0.0.0")
+  userAgent String     @default("")
+  details   String     @default("")
+  createdAt DateTime   @default(now())
+
+  @@index([action])
+  @@index([staffId])
+  @@index([createdAt])
+}
+
+model SuccessStory {
+  id          String      @id
+  coupleNames String
+  title       String
+  quote       String
+  story       String
+  city        String
+  country     String      @default("India")
+  marriedAt   String
+  featured    Boolean     @default(false)
+  approved    Boolean     @default(false)
+  status      StoryStatus @default(PENDING)
+  imageKey    String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([status])
+  @@index([approved])
+}
+
+model Report {
+  id                 String   @id
+  reporterUid        String
+  reporterName       String
+  reportedProfileId  String
+  reportedMemberName String
+  reason             String
+  details            String   @default("")
+  status             String   @default("OPEN")
+  assignedStaffId    String?
+  eName              String   @default("")
+  resolution         String   @default("")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([status])
+  @@index([reportedProfileId])
+  @@index([createdAt])
+}
+
+model Proposal {
+  id        String   @id
+  fromUid   String
+  fromName  String
+  toUid     String
+  toName    String
+  note      String
+  status    String   @default("PENDING")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+model PhotoRequest {
+  id              String   @id
+  requesterUid    String
+  requesterName   String
+  requesterGender String
+  targetUid       String
+  targetName      String
+  status          String   @default("PENDING")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([status])
+}
+
+model Match {
+  id                   String   @id
+  participantA         String
+  participantB         String
+  waliChaperoneEnabled Boolean  @default(true)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+}
+
+model ChatMessage {
+  id          String   @id
+  matchId     String
+  senderUid   String
+  senderName  String
+  text        String
+  waliVisible Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  @@index([matchId])
+}
+
+model VerificationRequest {
+  id                   String           @id
+  userId               String
+  profileId            String
+  memberName           String
+  city                 String
+  documentType         String
+  waliContactStatus    String
+  submittedAt          String
+  targetTier           VerificationTier @default(BLUE)
+  decision             String           @default("PENDING")
+  lastFourDigits       String           @default("")
+  dpdpConsent          Boolean          @default(true)
+  rejectionReason      String           @default("")
+  hasFrontFile         Boolean          @default(false)
+  hasBackFile          Boolean          @default(false)
+  guardianDocSubmitted Boolean          @default(false)
+  frontDocId           String           @default("")
+  backDocId            String           @default("")
+  guardianDocId        String           @default("")
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  @@index([decision])
+}
+
+model PrivateIdDoc {
+  id             String   @id
+  ownerUid       String
+  docType        String
+  lastFourDigits String
+  fileName       String
+  mimeType       String
+  encodedDataUri String
+  side           String
+  createdAt      DateTime @default(now())
+}
+
+model CrmRecord {
+  profileId         String        @id
+  profile           MemberProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  crmCode           String
+  stage             String
+  accountStatus     String
+  assignedCounselor String
+  lastContactedAt   String
+  nextFollowUpDate  String
+  notes             String        @default("")
+  updatedAt         DateTime      @updatedAt
+}
+
+model DuplicateDecision {
+  id                String   @id
+  memberAId         String
+  memberBId         String
+  reason            String
+  confidence        Int      @default(85)
+  status            String   @default("OPEN")
+  resolvedByStaffId String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([status])
+}
+
+model SocialComment {
+  id        String   @id
+  author    String
+  city      String
+  body      String
+  status    String   @default("PENDING")
+  createdAt DateTime @default(now())
+}
+
+model CouponCode {
+  id              String   @id
+  code            String   @unique
+  discountPercent Int
+  currency        String   @default("ALL")
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+}
+
+model SiteSetting {
+  key       String   @id
+  valueJson String
+  updatedAt DateTime @updatedAt
+}

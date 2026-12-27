@@ -1,4 +1,4 @@
-import React from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { Compass, Heart, Home, MessageCircle, ShieldCheck, Sparkles, User, X } from "lucide-react";
 import {
@@ -8,7 +8,9 @@ import {
 } from "./components/QabiltooComponents";
 import { QabiltooProvider, useQabiltoo } from "./context/QabiltooContext";
 import { AuthScreen, MandatoryPasswordSetupScreen, RegisterWizardScreen } from "./pages/AuthPages";
-import { AdminOperationsPage, MatchAssistantPage } from "./pages/MatchAssistantAndAdminPages";
+import { MatchAssistantPage } from "./pages/MatchAssistantAndAdminPages";
+
+const AdminConsoleApp = React.lazy(() => import("./admin/AdminConsoleApp"));
 import { DiscoverPage, MemberHomeDashboardPage } from "./pages/MemberDashboardDiscover";
 import {
   HalalChatPage,
@@ -199,6 +201,29 @@ function GlobalOverlays() {
 }
 
 function AppRoutes() {
+  const [adminPath, setAdminPath] = useState("/a3b1");
+
+  useEffect(() => {
+    fetch("/api/public/config")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { adminPath?: string } | null) => {
+        if (d?.adminPath) setAdminPath(d.adminPath);
+      })
+      .catch(() => {});
+  }, []);
+
+  const adminSuspense = (node: React.ReactNode) => (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#0F172A] text-white flex items-center justify-center text-xs font-semibold">
+          Loading Qabiltoo Admin...
+        </div>
+      }
+    >
+      {node}
+    </Suspense>
+  );
+
   return (
     <>
       <Routes>
@@ -229,9 +254,14 @@ function AppRoutes() {
         <Route path="/profiles/:id" element={<ProtectedMemberShell><ProfileDetailPage /></ProtectedMemberShell>} />
         <Route path="/ai-matchmaker" element={<ProtectedMemberShell><MatchAssistantPage /></ProtectedMemberShell>} />
 
-        {/* Admin Operations Console & Demo */}
-        <Route path="/admin" element={<AdminOperationsPage demoMode={false} />} />
-        <Route path="/admin/demo" element={<AdminOperationsPage demoMode={true} />} />
+        {/* RBAC-Protected Admin Operations Console (Configurable non-obvious ADMIN_PATH + /message/unseen) */}
+        <Route path={adminPath} element={adminSuspense(<AdminConsoleApp />)} />
+        <Route path={`${adminPath}/*`} element={adminSuspense(<AdminConsoleApp />)} />
+        <Route path="/message/unseen" element={adminSuspense(<AdminConsoleApp initialSection="messages_unseen" />)} />
+
+        {/* Legacy /admin routes require real staff login via AdminConsoleApp (no unauthenticated demo bypass) */}
+        <Route path="/admin" element={adminSuspense(<AdminConsoleApp />)} />
+        <Route path="/admin/demo" element={<Navigate to={adminPath} replace />} />
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

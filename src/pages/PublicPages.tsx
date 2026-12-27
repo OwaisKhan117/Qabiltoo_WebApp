@@ -159,6 +159,16 @@ function QabiltooFooter() {
   const { submitSupportForm, showStatusMessage } = useQabiltoo();
   const [email, setEmail] = useState("");
   const [subscribed, setSubscribed] = useState(false);
+  const [adminPath, setAdminPath] = useState("/a3b1");
+
+  useEffect(() => {
+    fetch("/api/public/config")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { adminPath?: string } | null) => {
+        if (d?.adminPath) setAdminPath(d.adminPath);
+      })
+      .catch(() => {});
+  }, []);
 
   const handleNewsletter = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -209,6 +219,7 @@ function QabiltooFooter() {
             <li><Link to="/faq" className="hover:text-white">Help Centre & FAQ</Link></li>
             <li><Link to="/contact" className="hover:text-white">Contact Support</Link></li>
             <li><Link to="/signin" className="hover:text-white">Member Sign In</Link></li>
+            <li><Link to={adminPath} className="hover:text-white text-[#D4AF37]">Admin Login</Link></li>
           </ul>
         </div>
 
@@ -813,14 +824,33 @@ export function PricingPage() {
     trackUnlimitedPlanVisit,
     trackUnlimitedPlanInterest,
     selectMembershipPlan,
+    showStatusMessage,
   } = useQabiltoo();
   const [sectionIdx, setSectionIdx] = useState(0);
   const [pendingPlan, setPendingPlan] = useState<MembershipPlan | null>(null);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [callbackSent, setCallbackSent] = useState(false);
 
   useEffect(() => {
     if (user) trackUnlimitedPlanVisit();
   }, [user, trackUnlimitedPlanVisit]);
+
+  const handleRequestCallback = async () => {
+    if (!user) {
+      navigate("/signin");
+      return;
+    }
+    const res = await fetch("/api/callbacks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ type: "Plan Page", notes: "Requested call back from Qabiltoo Plans page." }),
+    });
+    if (res.ok) {
+      setCallbackSent(true);
+      showStatusMessage("JazakAllahu Khayran! Our Qabiltoo relationship desk will call your family shortly.");
+    }
+  };
 
   const activeSection = MEMBERSHIP_SECTIONS[sectionIdx];
   const selectedPlanName = myPrivateContact?.selectedPlan || "";
@@ -907,6 +937,23 @@ export function PricingPage() {
               </div>
             );
           })}
+        </div>
+
+        <div className="rounded-2xl border border-[var(--q-gold)]/50 bg-[var(--q-surface)] p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <p className="text-sm font-bold text-[var(--q-on-surface)]">Need help choosing a Qabiltoo plan for your family?</p>
+            <p className="text-xs text-[var(--q-on-surface-variant)]">
+              Speak directly with our halal matchmaking &amp; Unlimited plan advisors.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleRequestCallback}
+            disabled={callbackSent}
+            className="px-5 py-2.5 rounded-xl bg-[#D4AF37] text-[#332500] text-xs font-bold whitespace-nowrap min-h-[44px]"
+          >
+            {callbackSent ? "Call Back Requested ✓" : "Request Call Back"}
+          </button>
         </div>
 
         <section className="space-y-2.5 max-w-3xl mx-auto pt-4">

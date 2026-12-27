@@ -1,7 +1,9 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
-import path from "node:path";
 import { Pool } from "pg";
+
+export type StaffRole = "SUPER_ADMIN" | "ADMIN" | "SUPPORT" | "SALES" | "VIEWER";
+export type ApprovalStatus = "PENDING" | "APPROVED" | "REJECTED" | "DISCARDED" | "AUTO_CLOSED";
 
 export interface DbUser {
   id: string;
@@ -17,6 +19,7 @@ export interface DbUser {
 export interface DbProfile {
   id: string;
   ownerId: string;
+  memberCode: string;
   fullName: string;
   displayName: string;
   initials: string;
@@ -50,6 +53,7 @@ export interface DbProfile {
   waliActive: boolean;
   tier: "BLUE" | "GREEN" | "GOLD";
   trustScore: number;
+  completionPercent: number;
   bio: string;
   partnerPreference: string;
   familySummary: string;
@@ -62,6 +66,8 @@ export interface DbProfile {
   photoKey: string | null;
   photoGallery: string[];
   photoPrivacy: string;
+  photoHash: string;
+  idNumberHash: string;
   membershipTier: string;
   contactVisibility: string;
   role: string;
@@ -69,6 +75,19 @@ export interface DbProfile {
   featured: boolean;
   idStatus: string;
   idDeferred: boolean;
+  approvalStatus: ApprovalStatus;
+  otpVerified: boolean;
+  blockedContact: boolean;
+  assistedOptIn: boolean;
+  assistedPredictionScore: number;
+  rejectedReason: string;
+  autoCloseReason: string;
+  deletedAt: number | null;
+  autoClosedAt: number | null;
+  approvedByStaffId: string | null;
+  approvedByName: string | null;
+  approvedAt: number | null;
+  lastLoginAt: number;
   contactEmail: string;
   contactPhone: string;
   isSeededDemo: boolean;
@@ -178,6 +197,9 @@ export interface DbReport {
   reason: string;
   details: string;
   status: "OPEN" | "REVIEWED" | "DISMISSED";
+  assignedStaffId?: string | null;
+  eName?: string;
+  resolution?: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -193,6 +215,7 @@ export interface DbStory {
   marriedAt: string;
   featured: boolean;
   approved: boolean;
+  status: "PENDING" | "APPROVED" | "REJECTED";
   imageKey: string | null;
   createdAt: number;
 }
@@ -240,6 +263,230 @@ export interface DbCrmRecord {
   updatedAt: number;
 }
 
+export interface DbStaffUser {
+  id: string;
+  staffId: string;
+  email: string;
+  employeeName: string;
+  role: StaffRole;
+  passwordHash: string;
+  active: boolean;
+  isDemo: boolean;
+  twoFactorSecret: string | null;
+  twoFactorEnabled: boolean;
+  lastLoginAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface DbCallBackRequest {
+  id: string;
+  memberId: string;
+  type: "Plan Page" | "suspicious" | "Support";
+  status: "OPEN" | "IN_PROGRESS" | "DONE";
+  assignedStaffId: string | null;
+  eName: string;
+  notes: string;
+  seen: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface DbPlanVisit {
+  id: string;
+  memberId: string;
+  device: "Android" | "iOS" | "Web";
+  seen: boolean;
+  seenByStaffId: string | null;
+  eName: string;
+  visitedAt: number;
+}
+
+export interface DbPaymentOrder {
+  id: string;
+  orderCode: string;
+  memberId: string;
+  plan: string;
+  amount: number;
+  currency: "INR" | "SAR";
+  gateway: string;
+  gatewayOrderId: string | null;
+  gatewayPaymentId: string | null;
+  status:
+    | "pending razorpay_checkout"
+    | "paid details"
+    | "paid razorpay_checkout"
+    | "failed details"
+    | "pending details";
+  type: "Direct" | "Live Discount" | "QR Code" | "Admin";
+  couponCode: string | null;
+  staffId: string | null;
+  eName: string;
+  notes: string;
+  seen: boolean;
+  percentSnapshot: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface DbSupportMessage {
+  id: string;
+  memberId: string;
+  staffId: string | null;
+  eName: string;
+  body: string;
+  direction: "INBOUND" | "OUTBOUND";
+  starred: boolean;
+  isHelpMsg: boolean;
+  readAt: number | null;
+  createdAt: number;
+}
+
+export interface DbAiScreening {
+  id: string;
+  memberId: string;
+  result: "ACCEPTED" | "PENDING";
+  score: number;
+  reason: string;
+  overriddenBy: string | null;
+  modelUsed: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface DbAssistedPlan {
+  id: string;
+  memberId: string;
+  staffId: string | null;
+  eName: string;
+  planName: string;
+  status: "ACTIVE" | "EXPIRED";
+  startsAt: number;
+  expiresAt: number;
+  preScheduledProfileIds: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface DbAssistedLog {
+  id: string;
+  assistedPlanId: string | null;
+  memberId: string;
+  staffId: string | null;
+  eName: string;
+  action: string;
+  notes: string;
+  createdAt: number;
+}
+
+export interface DbProfileShare {
+  id: string;
+  memberId: string;
+  sharedProfileId: string;
+  recipient: string;
+  recipientType: "Member" | "Guardian";
+  channel: "wa.me" | "wati_api";
+  sentBy: string | null;
+  eName: string;
+  templateName: string;
+  messagePreview: string;
+  status: "SENT" | "QUEUED" | "FAILED";
+  createdAt: number;
+}
+
+export interface DbCallLog {
+  id: string;
+  memberId: string;
+  staffId: string | null;
+  eName: string;
+  direction: "INBOUND" | "OUTBOUND";
+  channel: "tel" | "whatsapp" | "provider";
+  durationSec: number;
+  outcome: string;
+  qualityScore: number | null;
+  notes: string;
+  reviewedByStaffId: string | null;
+  createdAt: number;
+}
+
+export interface DbAccessLog {
+  id: string;
+  staffId: string | null;
+  staffName: string;
+  role: string;
+  action: string;
+  resource: string;
+  targetId: string;
+  ip: string;
+  userAgent: string;
+  details: string;
+  createdAt: number;
+}
+
+export interface DbDuplicateDecision {
+  id: string;
+  memberAId: string;
+  memberBId: string;
+  reason: string;
+  confidence: number;
+  status: "OPEN" | "MERGED" | "KEPT_BOTH" | "BLOCKED";
+  resolvedByStaffId: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface DbSocialComment {
+  id: string;
+  author: string;
+  city: string;
+  body: string;
+  status: "PENDING" | "APPROVED" | "HIDDEN";
+  createdAt: number;
+}
+
+export interface DbCouponCode {
+  id: string;
+  code: string;
+  discountPercent: number;
+  currency: "ALL" | "INR" | "SAR";
+  active: boolean;
+  createdAt: number;
+}
+
+export interface DbAdminSettings {
+  frontendPages: {
+    heroBannerText: string;
+    aboutSummary: string;
+    faqSummary: string;
+    contactSummary: string;
+    privacySummary: string;
+    termsSummary: string;
+  };
+  payments: {
+    inrEnabled: boolean;
+    sarEnabled: boolean;
+    sarRateNote: string;
+    unlimitedInrPrice: number;
+    unlimitedSarPrice: number;
+    gold3mInrPrice: number;
+    gold3mSarPrice: number;
+    assisted6mInrPrice: number;
+    assisted6mSarPrice: number;
+  };
+  aiModel: {
+    modelName: string;
+    aiApprovalEnabled: boolean;
+    aiRishtaEnabled: boolean;
+    autoApproveThreshold: number;
+    duplicateSensitivity: number;
+  };
+  autoCloseRules: {
+    inactiveDays: number;
+    expiredPlanMinPercent: number;
+    enabled: boolean;
+  };
+}
+
 interface OtpChallengeRecord {
   phone: string;
   codeHash: string;
@@ -257,7 +504,7 @@ interface LockoutRecord {
   lockedUntil: number;
 }
 
-interface StoreSnapshot {
+export interface StoreSnapshot {
   users: DbUser[];
   profiles: DbProfile[];
   privateContacts: DbPrivateContact[];
@@ -277,10 +524,28 @@ interface StoreSnapshot {
   crmRecords: DbCrmRecord[];
   otpChallenges: OtpChallengeRecord[];
   authLockouts: LockoutRecord[];
+  // Admin Console Entities
+  staffUsers: DbStaffUser[];
+  callBackRequests: DbCallBackRequest[];
+  planVisits: DbPlanVisit[];
+  paymentOrders: DbPaymentOrder[];
+  supportMessages: DbSupportMessage[];
+  aiScreenings: DbAiScreening[];
+  assistedPlans: DbAssistedPlan[];
+  assistedLogs: DbAssistedLog[];
+  profileShares: DbProfileShare[];
+  callLogs: DbCallLog[];
+  accessLogs: DbAccessLog[];
+  duplicateDecisions: DbDuplicateDecision[];
+  socialComments: DbSocialComment[];
+  couponCodes: DbCouponCode[];
+  adminSettings: DbAdminSettings;
+  memberNotes: Array<{ id: string; memberId: string; staffId: string; eName: string; note: string; createdAt: number }>;
+  watiTemplates: Array<{ id: string; name: string; body: string }>;
 }
 
 const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString("hex");
-function getSessionSecret(): string {
+export function getSessionSecret(): string {
   return process.env.SESSION_SECRET?.trim() || EPHEMERAL_SESSION_SECRET;
 }
 
@@ -321,7 +586,6 @@ export function hashPassword(rawPassword: string): string {
 export function verifyPasswordHash(rawPassword: string, encoded: string | null): boolean {
   if (!encoded || !encoded.startsWith(PBKDF2_PREFIX)) return false;
   const parts = encoded.split("$");
-  // ["", "pbkdf2-sha256", iterations, salt, hash]
   if (parts.length !== 5) return false;
   const iterations = Number(parts[2]);
   const salt = parts[3];
@@ -341,19 +605,34 @@ export function evaluatePasswordStrength(raw: string): { score: number; label: s
   return { score, label, progress: Math.min(1, score / 3) };
 }
 
+export function calculateProfileCompletionPercent(p: Partial<DbProfile>): number {
+  let score = 10; // account created
+  if ((p.fullName || "").trim().length >= 2) score += 10;
+  if ((p.city || "").trim() && (p.country || "").trim()) score += 10;
+  if ((p.profession || "").trim() && (p.education || "").trim()) score += 15;
+  if ((p.sect || "").trim() && (p.prayerHabit || "").trim()) score += 10;
+  if ((p.waliName || "").trim() || (p.familySummary || "").trim()) score += 10;
+  if ((p.bio || "").trim().length >= 25) score += 15;
+  if ((p.partnerPreference || "").trim().length >= 15) score += 5;
+  if (p.photoKey || (p.photoGallery && p.photoGallery.length > 0)) score += 10;
+  if (p.idStatus === "APPROVED" || p.idStatus === "PENDING") score += 5;
+  return Math.min(100, Math.max(10, score));
+}
+
 function buildSeedProfiles(): DbProfile[] {
   const now = Date.now();
-  const raw: Array<Partial<DbProfile> & { id: string; fullName: string; displayName: string; gender: "MALE" | "FEMALE" }> = [
+  const raw: Array<
+    Partial<DbProfile> & { id: string; fullName: string; displayName: string; gender: "MALE" | "FEMALE" }
+  > = [
     {
       id: "seed_f1",
-      fullName: "Ayesha Siddiqui",
-      displayName: "Ayesha S.",
+      fullName: "Amina Sample Siddiqui",
+      displayName: "Amina S.",
       initials: "AS",
       age: 26,
       gender: "FEMALE",
       height: "5 ft 4 in",
       maritalStatus: "Never Married",
-      onBehalfOf: "self",
       createdBy: "SELF",
       city: "Mumbai",
       state: "Maharashtra",
@@ -361,7 +640,7 @@ function buildSeedProfiles(): DbProfile[] {
       motherTongue: "Urdu",
       caste: "Siddiqui",
       profession: "Architect",
-      education: "B.Arch, JJ College of Architecture",
+      education: "B.Arch",
       income: "₹12–15 LPA",
       sect: "Sunni",
       religiousLevel: "Very Practicing",
@@ -369,905 +648,655 @@ function buildSeedProfiles(): DbProfile[] {
       prayerHabit: "5 times daily",
       quranLevel: "Reads with Tajweed",
       hijabBeard: "Yes, always",
-      nikahTimeline: "Within 6–12 months",
-      openToRelocate: true,
       waliRelation: "Father",
-      waliName: "Tariq Siddiqui",
+      waliName: "Tariq Siddiqui (Sample)",
       waliActive: true,
       tier: "GOLD",
       trustScore: 92,
-      bio: "Architect by profession, grounded in faith by choice. I design sustainable mosques and homes and spend weekends reading Seerah and baking sourdough for my parents.",
-      partnerPreference: "Seeking a practicing, emotionally mature groom aged 26–32 who values deen, kindness, and family respect. Mumbai-based preferred — though I can relocate for the right person, insha'Allah.",
-      familySummary: "Father is a retired bank manager, mother a school teacher. One elder brother (married, in Dubai) and a younger sister in college. We are a religious, educated, close-knit family from a respected Mumbai family.",
-      fatherOccupation: "Retired Bank Manager",
+      bio: "Architect grounded in faith. Designs community centres and reads Seerah on weekends.",
+      partnerPreference: "Practising groom aged 26–32 valuing deen and family adab.",
+      familySummary: "Close-knit academic and banking household in Mumbai.",
+      fatherOccupation: "Retired Bank Officer",
       brothersCount: 1,
       sistersCount: 1,
       photoKey: "profile_f1",
       membershipTier: "Gold",
-      contactEmail: "ayesha@demo.qabiltoo.in",
-      contactPhone: "+919820012345",
+      contactEmail: "amina.sample01@example.test",
+      contactPhone: "+919000010001",
       featured: true,
+      approvalStatus: "APPROVED",
+      otpVerified: true,
+      approvedByStaffId: "staff_admin_sample",
+      approvedByName: "Sana Staff",
     },
     {
       id: "seed_f2",
-      fullName: "Zoya Khan",
+      fullName: "Zoya Sample Khan",
       displayName: "Zoya K.",
       initials: "ZK",
       age: 24,
       gender: "FEMALE",
       height: "5 ft 5 in",
       maritalStatus: "Never Married",
-      onBehalfOf: "self",
       createdBy: "SELF",
       city: "New Delhi",
       state: "Delhi",
       country: "India",
       motherTongue: "Urdu",
       caste: "Khan",
-      profession: "Junior Advocate, Delhi High Court",
-      education: "BA LLB (Hons), National Law University",
+      profession: "Junior Advocate",
+      education: "BA LLB (Hons)",
       income: "₹9–12 LPA",
       sect: "Sunni",
       religiousLevel: "Moderate",
       maslak: "Prefer not to say",
       prayerHabit: "Regularly",
-      quranLevel: "Reads regularly",
-      hijabBeard: "Yes, mostly",
-      nikahTimeline: "Within 6–12 months",
-      openToRelocate: false,
       waliRelation: "Father",
-      waliName: "Justice (Retd.) Ameer Khan",
+      waliName: "Ameer Khan (Sample)",
       waliActive: true,
       tier: "GOLD",
       trustScore: 88,
-      bio: "I argue for a living and argue with love at home — my Abba says I was born with a lawyer's tongue and a poet's heart. I enjoy qawwali nights at Nizamuddin Dargah and mentoring first-generation law students.",
-      partnerPreference: "A groom aged 24–30 with progressive thinking and rooted values. Should respect my career — I intend to keep practicing. Delhi/NCR preferred.",
-      familySummary: "Father is a chartered accountant, mother a homemaker. Two younger brothers — one studying engineering, one in school.",
+      bio: "Delhi advocate mentoring law students and cherishing family adab.",
+      partnerPreference: "Rooted values and respect for education.",
+      familySummary: "Father is a chartered accountant; two younger brothers.",
       fatherOccupation: "Chartered Accountant",
       brothersCount: 2,
-      sistersCount: 0,
       photoKey: "profile_f2",
       membershipTier: "Free",
-      contactEmail: "zoya@demo.qabiltoo.in",
-      contactPhone: "+919910045677",
+      contactEmail: "zoya.sample02@example.test",
+      contactPhone: "+919000010002",
       featured: true,
+      approvalStatus: "PENDING",
+      otpVerified: true,
+      idStatus: "PENDING",
     },
     {
       id: "seed_f3",
-      fullName: "Fatima Rizvi",
+      fullName: "Fatima Sample Rizvi",
       displayName: "Fatima R.",
       initials: "FR",
       age: 28,
       gender: "FEMALE",
       height: "5 ft 2 in",
       maritalStatus: "Never Married",
-      onBehalfOf: "family",
       createdBy: "PARENT",
       city: "Hyderabad",
       state: "Telangana",
       country: "India",
       motherTongue: "Urdu",
-      caste: "Rizvi",
       profession: "Paediatrician",
-      education: "MBBS, MD (Paediatrics), Osmania",
+      education: "MBBS, MD",
       income: "₹18–24 LPA",
       sect: "Shia",
       religiousLevel: "Very Practicing",
       maslak: "Ahle Tashayyu (Shia)",
       prayerHabit: "5 times daily",
-      quranLevel: "Reads with Tajweed",
-      hijabBeard: "Yes, always",
-      nikahTimeline: "Within 3–6 months",
-      openToRelocate: false,
       waliRelation: "Father",
-      waliName: "Dr. Abbas Rizvi",
+      waliName: "Dr. Abbas Rizvi (Sample)",
       waliActive: true,
       tier: "GOLD",
       trustScore: 94,
-      bio: "Children call me Dr. Fatu and give me drawings of me as a superhero — best salary supplement ever! I'm a Hyderabad doctor with Lucknowi roots, majalis-attending and biryani-defending.",
-      partnerPreference: "Seeking a professional groom aged 27–33 (medicine preferred but not required), Shia, practicing, family-oriented.",
-      familySummary: "Father is a senior paediatrician, mother a homemaker with a green thumb. Well-known medical family of Old City Hyderabad.",
-      fatherOccupation: "Doctor / Surgeon",
+      bio: "Hyderabad paediatrician from a medical family focused on service and deen.",
+      partnerPreference: "Practicing professional aged 27–33.",
+      familySummary: "Medical household in Hyderabad.",
+      fatherOccupation: "Physician",
       brothersCount: 1,
-      sistersCount: 0,
       photoKey: "profile_f3",
-      membershipTier: "Silver",
-      contactEmail: "fatima@demo.qabiltoo.in",
-      contactPhone: "+919000033445",
+      membershipTier: "Unlimited",
+      contactEmail: "fatima.sample03@example.test",
+      contactPhone: "+919000010003",
       featured: true,
+      approvalStatus: "APPROVED",
+      otpVerified: true,
+      assistedOptIn: true,
+      assistedPredictionScore: 88,
     },
     {
       id: "seed_f4",
-      fullName: "Maryam Ansari",
+      fullName: "Maryam Sample Ansari",
       displayName: "Maryam A.",
       initials: "MA",
       age: 25,
       gender: "FEMALE",
-      height: "5 ft 4 in",
-      maritalStatus: "Never Married",
-      onBehalfOf: "family",
-      createdBy: "PARENT",
       city: "Lucknow",
       state: "Uttar Pradesh",
       country: "India",
       motherTongue: "Urdu",
-      caste: "Ansari",
       profession: "Lecturer",
-      education: "MA English Literature, AMU",
-      income: "₹6–9 LPA",
+      education: "MA English",
       sect: "Sunni",
-      religiousLevel: "Very Practicing",
       maslak: "Barelvi",
-      prayerHabit: "5 times daily",
-      quranLevel: "Reads with Tajweed",
-      hijabBeard: "Yes, always",
-      nikahTimeline: "Within 6–12 months",
-      openToRelocate: true,
-      waliRelation: "Father",
-      waliName: "Iqbal Ansari",
-      waliActive: true,
       tier: "GREEN",
       trustScore: 82,
-      bio: "A Lucknowi girl who believes adab is the real luxury. I teach English literature and keep my daily tilawat. Family is everything to us — three generations under one roof, Alhamdulillah.",
-      partnerPreference: "A groom 25–31, rooted in faith and family values, ideally from UP or nearby. Must respect elders — tehzeeb is non-negotiable.",
-      familySummary: "Grandfather was a noted Urdu poet; father runs a publishing house; mother teaches at a girls' school.",
-      fatherOccupation: "Publishing Business",
-      brothersCount: 1,
-      sistersCount: 1,
+      bio: "Lucknowi literature lecturer keeping daily tilawat.",
+      partnerPreference: "Family-oriented groom from UP or nearby.",
+      familySummary: "Educator family in Lucknow.",
       photoKey: "profile_f4",
       membershipTier: "Free",
-      contactEmail: "maryam@demo.qabiltoo.in",
-      contactPhone: "+919415022110",
+      contactEmail: "maryam.sample04@example.test",
+      contactPhone: "+919000010004",
       featured: true,
+      approvalStatus: "APPROVED",
+      otpVerified: true,
     },
     {
       id: "seed_f5",
-      fullName: "Khadija Farooqui",
+      fullName: "Khadija Sample Farooqui",
       displayName: "Khadija F.",
       initials: "KF",
       age: 27,
       gender: "FEMALE",
-      height: "5 ft 6 in",
-      maritalStatus: "Never Married",
-      onBehalfOf: "self",
-      createdBy: "SELF",
       city: "Bengaluru",
       state: "Karnataka",
       country: "India",
       motherTongue: "Urdu",
-      caste: "Farooqui",
       profession: "Software Engineer",
-      education: "B.Tech Computer Science, VTU",
-      income: "₹15–25 LPA",
+      education: "B.Tech",
       sect: "Sunni",
-      religiousLevel: "Moderate",
       maslak: "Deobandi",
-      prayerHabit: "Regularly",
-      quranLevel: "Reads regularly",
-      hijabBeard: "Yes, mostly",
-      nikahTimeline: "Within 6–12 months",
-      openToRelocate: false,
-      waliRelation: "Father",
-      waliName: "Farooqui Ahmed",
-      waliActive: true,
       tier: "GREEN",
       trustScore: 78,
-      bio: "Code by day, crochet by night. I take my deen seriously but quietly — jummah, Ramadan, charity — and believe a good marriage is built on kindness and shared laughter.",
-      partnerPreference: "A professional aged 26–33 who is grounded, prayerful and family-oriented. Bengaluru or willing to relocate here.",
-      familySummary: "Father is a civil engineer in Hyderabad; mother a homemaker. One younger sister studying design.",
-      fatherOccupation: "Civil Engineer",
-      brothersCount: 0,
-      sistersCount: 1,
+      bio: "Backend engineer in Bengaluru who enjoys community volunteering.",
+      partnerPreference: "Prayerful, kind professional.",
+      familySummary: "Father is a civil engineer.",
       photoKey: "profile_f5",
       membershipTier: "Free",
-      contactEmail: "khadija@demo.qabiltoo.in",
-      contactPhone: "+919845077889",
-      featured: false,
+      contactEmail: "khadija.sample05@example.test",
+      contactPhone: "+919000010005",
+      approvalStatus: "APPROVED",
+      otpVerified: true,
     },
     {
       id: "seed_f6",
-      fullName: "Sana Malik",
+      fullName: "Sana Sample Malik",
       displayName: "Sana M.",
       initials: "SM",
       age: 23,
       gender: "FEMALE",
-      height: "5 ft 3 in",
-      maritalStatus: "Never Married",
-      onBehalfOf: "self",
-      createdBy: "SELF",
       city: "Pune",
       state: "Maharashtra",
       country: "India",
       motherTongue: "Urdu",
-      caste: "Malik",
-      profession: "Boutique Owner",
-      education: "BBA, Symbiosis",
-      income: "₹5–10 LPA",
-      sect: "Sunni",
-      religiousLevel: "Moderate",
-      maslak: "Tablighi Jamaat",
-      prayerHabit: "Occasionally",
-      quranLevel: "Learning",
-      hijabBeard: "Yes, mostly",
-      nikahTimeline: "Within 1–2 years",
-      openToRelocate: true,
-      waliRelation: "Father",
-      waliName: "Rafiq Malik",
-      waliActive: true,
+      profession: "Modest Boutique Owner",
+      education: "BBA",
       tier: "BLUE",
       trustScore: 64,
-      bio: "I run a small modest-fashion boutique in Pune — stitching dreams one dupatta at a time. Growing in my deen at my own pace and would love a partner who grows with me.",
-      partnerPreference: "A kind, patient groom aged 24–30, preferably in business or a stable job. Pune/Mumbai preferred.",
-      familySummary: "Father owns a hardware business; mother a homemaker. Three elder siblings — all married and settled.",
-      fatherOccupation: "Business Owner",
-      brothersCount: 2,
-      sistersCount: 1,
+      bio: "",
+      partnerPreference: "",
+      familySummary: "",
       photoKey: "profile_f6",
       membershipTier: "Free",
-      contactEmail: "sana@demo.qabiltoo.in",
-      contactPhone: "+919765011223",
-      featured: false,
+      contactEmail: "sana.sample06@example.test",
+      contactPhone: "+919000010006",
+      approvalStatus: "PENDING",
+      otpVerified: false,
+      completionPercent: 32,
+      idStatus: "NOT_SUBMITTED",
     },
     {
       id: "seed_f7",
-      fullName: "Rumana Haque",
+      fullName: "Rumana Sample Haque",
       displayName: "Rumana H.",
       initials: "RH",
       age: 29,
       gender: "FEMALE",
-      height: "5 ft 2 in",
       maritalStatus: "Divorced",
-      onBehalfOf: "family",
       createdBy: "RELATIVE",
       city: "Kolkata",
       state: "West Bengal",
       country: "India",
       motherTongue: "Bengali",
-      caste: "Sheikh",
       profession: "Assistant Professor",
-      education: "PhD Urdu Literature, Calcutta University",
-      income: "₹9–12 LPA",
-      sect: "Sunni",
-      religiousLevel: "Very Practicing",
-      maslak: "Deobandi",
-      prayerHabit: "5 times daily",
-      quranLevel: "Hafiz",
-      hijabBeard: "Yes, always",
-      nikahTimeline: "Within 6–12 months",
-      openToRelocate: false,
-      waliRelation: "Brother",
-      waliName: "Adeel Haque",
-      waliActive: true,
+      education: "PhD Urdu Literature",
       tier: "GOLD",
       trustScore: 91,
-      bio: "A Hafiza, a professor, and a survivor of a brief early marriage that taught me sabr. No children. Teaching my students that faith and intellect are friends.",
-      partnerPreference: "A mature, kind man aged 30–40 who values companionship over superficiality. Widowers and divorcees welcome. Kolkata preferred.",
-      familySummary: "Mother is a retired headmistress; father passed away in 2019, rahimahullah. One elder brother in Kolkata.",
-      fatherOccupation: "Late (Retired Educator)",
-      brothersCount: 1,
-      sistersCount: 0,
+      bio: "Hafiza and university professor looking for sincere nikah companionship.",
+      partnerPreference: "Kind, mature companion aged 30–40.",
+      familySummary: "Academic household in Kolkata.",
       photoKey: "profile_f7",
-      membershipTier: "Silver",
-      contactEmail: "rumana@demo.qabiltoo.in",
-      contactPhone: "+919830055221",
+      membershipTier: "Unlimited",
+      contactEmail: "rumana.sample07@example.test",
+      contactPhone: "+919000010007",
       featured: true,
+      approvalStatus: "APPROVED",
+      otpVerified: true,
+      assistedOptIn: true,
+      assistedPredictionScore: 90,
     },
     {
       id: "seed_f8",
-      fullName: "Hafsa Sheikh",
+      fullName: "Hafsa Sample Sheikh",
       displayName: "Hafsa S.",
       initials: "HS",
       age: 24,
       gender: "FEMALE",
-      height: "5 ft 4 in",
-      maritalStatus: "Never Married",
-      onBehalfOf: "self",
-      createdBy: "SELF",
-      city: "Ahmedabad",
-      state: "Gujarat",
-      country: "India",
+      city: "Riyadh",
+      state: "Riyadh",
+      country: "Saudi Arabia",
       motherTongue: "Gujarati",
-      caste: "Sheikh",
       profession: "Dentist",
-      education: "BDS, Gujarat University",
-      income: "₹9–12 LPA",
-      sect: "Sunni",
-      religiousLevel: "Very Practicing",
-      maslak: "Salafi",
-      prayerHabit: "Regularly",
-      quranLevel: "Reads with Tajweed",
-      hijabBeard: "Yes, always",
-      nikahTimeline: "Within 6–12 months",
-      openToRelocate: true,
-      waliRelation: "Father",
-      waliName: "Iqbal Sheikh",
-      waliActive: true,
+      education: "BDS",
       tier: "GREEN",
       trustScore: 85,
-      bio: "I make people smile for a living — literally. A dentist in Ahmedabad who loves sunnah fasting on Mondays and Thursdays and organising community dental camps.",
-      partnerPreference: "A groom aged 25–31, established or in a respected profession, who prays and keeps good company. Gujarat-based preferred.",
-      familySummary: "Father is a jeweller; mother a homemaker. One elder sister married in Surat, one younger brother in commerce.",
-      fatherOccupation: "Jewellery Business",
-      brothersCount: 1,
-      sistersCount: 1,
+      bio: "Dentist organizing community clinics and observing sunnah fasts.",
+      partnerPreference: "Established, prayerful groom.",
+      familySummary: "Close-knit household.",
       photoKey: "profile_f8",
       membershipTier: "Free",
-      contactEmail: "hafsa@demo.qabiltoo.in",
-      contactPhone: "+919825088334",
+      contactEmail: "hafsa.sample08@example.test",
+      contactPhone: "+966500001008",
       featured: true,
+      approvalStatus: "PENDING",
+      otpVerified: true,
+      completionPercent: 36,
     },
     {
       id: "seed_f9",
-      fullName: "Amira Rahman",
+      fullName: "Amira Sample Rahman",
       displayName: "Amira R.",
       initials: "AR",
       age: 26,
       gender: "FEMALE",
-      height: "5 ft 6 in",
-      maritalStatus: "Never Married",
-      onBehalfOf: "self",
-      createdBy: "SELF",
       city: "Dubai",
       state: "Dubai",
       country: "United Arab Emirates",
       motherTongue: "Tamil",
-      caste: "Sheikh",
       profession: "Brand Manager",
-      education: "MBA Marketing, University of Wollongong Dubai",
-      income: "AED 25–30k/month",
-      sect: "Just Muslim",
-      religiousLevel: "Moderate",
-      maslak: "Prefer not to say",
-      prayerHabit: "Regularly",
-      quranLevel: "Reads regularly",
-      hijabBeard: "Yes, mostly",
-      nikahTimeline: "Within 6–12 months",
-      openToRelocate: false,
-      waliRelation: "Father",
-      waliName: "Capt. Kabir Rahman",
-      waliActive: true,
+      education: "MBA",
       tier: "GOLD",
       trustScore: 89,
-      bio: "Born in Chennai, raised in Dubai — I'm a third-culture kid who makes the meanest sambar and the best marketing decks. I pray, keep my fasts, and video-call Ammi every single day.",
-      partnerPreference: "A groom aged 26–33, based in UAE or willing to relocate there, professionally established. Deen-conscious with a global outlook.",
-      familySummary: "Father is a retired merchant navy captain; mother a homemaker in Chennai. One younger brother studying in Canada.",
-      fatherOccupation: "Retired Merchant Navy Captain",
-      brothersCount: 1,
-      sistersCount: 0,
+      bio: "Chennai roots, working in Dubai with deep respect for family.",
+      partnerPreference: "UAE-based or open to relocating.",
+      familySummary: "Retired marine engineer father.",
       photoKey: "profile_f9",
       membershipTier: "Gold",
-      contactEmail: "amira@demo.qabiltoo.in",
-      contactPhone: "+971501234567",
+      contactEmail: "amira.sample09@example.test",
+      contactPhone: "+971500001009",
       featured: true,
+      approvalStatus: "APPROVED",
+      otpVerified: true,
     },
     {
       id: "seed_f10",
-      fullName: "Lubna Qureshi",
+      fullName: "Lubna Sample Qureshi",
       displayName: "Lubna Q.",
       initials: "LQ",
       age: 31,
       gender: "FEMALE",
-      height: "5 ft 5 in",
-      maritalStatus: "Never Married",
-      onBehalfOf: "self",
-      createdBy: "SELF",
       city: "London",
       state: "Greater London",
       country: "United Kingdom",
       motherTongue: "Gujarati",
-      caste: "Qureshi",
-      profession: "Pharmacist (NHS)",
-      education: "MPharm, UCL School of Pharmacy",
-      income: "£48–55k/year",
-      sect: "Sunni",
-      religiousLevel: "Moderate",
-      maslak: "Deobandi",
-      prayerHabit: "Regularly",
-      quranLevel: "Reads regularly",
-      hijabBeard: "Yes, always",
-      nikahTimeline: "Within 6–12 months",
-      openToRelocate: false,
-      waliRelation: "Father",
-      waliName: "Yusuf Qureshi",
-      waliActive: true,
+      profession: "Pharmacist",
+      education: "MPharm",
       tier: "GREEN",
       trustScore: 80,
-      bio: "A Londoner with Gujarati roots and a deep love for both Earl Grey and masala chai. I work for the NHS, volunteer at our local food bank, and keep faith central.",
-      partnerPreference: "A groom aged 29–36 based in the UK, professionally settled, who is kind, prayerful and family-inclusive.",
-      familySummary: "Parents migrated from Gujarat in the 80s; father ran a textile shop, now retired. One married sister in Leicester.",
-      fatherOccupation: "Retired Textile Merchant",
-      brothersCount: 0,
-      sistersCount: 1,
+      bio: "Clinical pharmacist volunteering at community food banks.",
+      partnerPreference: "UK-based family-inclusive groom.",
+      familySummary: "Parents settled in West London.",
       photoKey: "profile_f10",
       membershipTier: "Assisted",
-      contactEmail: "lubna@demo.qabiltoo.in",
-      contactPhone: "+447700900123",
-      featured: false,
+      contactEmail: "lubna.sample10@example.test",
+      contactPhone: "+447700900010",
+      approvalStatus: "APPROVED",
+      otpVerified: true,
+      assistedOptIn: true,
+      assistedPredictionScore: 93,
     },
     {
       id: "seed_m1",
-      fullName: "Zaid Ahmed",
-      displayName: "Zaid A.",
+      fullName: "Zayd Sample Ahmed",
+      displayName: "Zayd A.",
       initials: "ZA",
       age: 28,
       gender: "MALE",
       height: "5 ft 10 in",
-      maritalStatus: "Never Married",
-      onBehalfOf: "self",
-      createdBy: "SELF",
       city: "Mumbai",
       state: "Maharashtra",
       country: "India",
       motherTongue: "Urdu",
-      caste: "Sheikh",
       profession: "Senior Software Engineer",
-      education: "M.Tech, IIT Bombay",
+      education: "M.Tech",
       income: "₹25–50 LPA",
       sect: "Sunni",
       religiousLevel: "Very Practicing",
       maslak: "Deobandi",
-      prayerHabit: "5 times daily",
-      quranLevel: "Reads with Tajweed",
-      hijabBeard: "Yes, always",
-      nikahTimeline: "Within 6–12 months",
-      openToRelocate: true,
-      waliRelation: "Father",
-      waliName: "Family Coordinated",
-      waliActive: true,
       tier: "GOLD",
       trustScore: 93,
-      bio: "I lead a small halaqah at our local masjid on Fridays, play cricket badly on Sundays, and cook a genuinely good nihari. Caring for my parents is a joy, not a duty.",
-      partnerPreference: "A bride aged 23–29 who values deen and family, education preferred but character above all. Mumbai-based or willing to make it home.",
-      familySummary: "Father is a retired railways officer; mother a homemaker. One younger sister studying medicine.",
-      fatherOccupation: "Retired Railways Officer",
-      brothersCount: 0,
-      sistersCount: 1,
+      bio: "Community halaqah volunteer and senior engineer caring for parents in Mumbai.",
+      partnerPreference: "Deen-conscious bride aged 23–29.",
+      familySummary: "Father retired officer; one younger sister.",
       photoKey: "profile_m1",
-      membershipTier: "Gold",
-      contactEmail: "zaid@demo.qabiltoo.in",
-      contactPhone: "+919820199881",
+      membershipTier: "Unlimited",
+      contactEmail: "zayd.sample11@example.test",
+      contactPhone: "+919000010011",
       featured: true,
+      approvalStatus: "APPROVED",
+      otpVerified: true,
+      assistedOptIn: true,
+      assistedPredictionScore: 89,
     },
     {
       id: "seed_m2",
-      fullName: "Imran Siddique",
+      fullName: "Imran Sample Siddique",
       displayName: "Imran S.",
       initials: "IS",
       age: 30,
       gender: "MALE",
-      height: "5 ft 8 in",
-      maritalStatus: "Never Married",
-      onBehalfOf: "self",
-      createdBy: "SELF",
       city: "New Delhi",
       state: "Delhi",
       country: "India",
       motherTongue: "Urdu",
-      caste: "Siddiqui",
-      profession: "Chartered Accountant (Own Practice)",
-      education: "CA, ICAI",
+      profession: "Chartered Accountant",
+      education: "CA",
       income: "₹18–24 LPA",
-      sect: "Sunni",
-      religiousLevel: "Very Practicing",
-      maslak: "Deobandi",
-      prayerHabit: "5 times daily",
-      quranLevel: "Reads regularly",
-      hijabBeard: "Yes, always",
-      nikahTimeline: "Within 6–12 months",
-      openToRelocate: false,
-      waliRelation: "Father",
-      waliName: "Family Coordinated",
-      waliActive: false,
       tier: "GREEN",
       trustScore: 86,
-      bio: "I run my own CA practice in Delhi — numbers by profession, nihari by passion. I teach accounts to madrasa students who dream of commerce degrees.",
-      partnerPreference: "A bride aged 23–29, educated and grounded in deen, from a respectable family. Delhi/NCR preferred.",
-      familySummary: "Father is a retired government school principal; mother a homemaker. Two younger sisters, both married.",
-      fatherOccupation: "Retired School Principal",
-      brothersCount: 0,
-      sistersCount: 2,
+      bio: "Independent CA practice owner mentoring commerce students.",
+      partnerPreference: "Educated bride from a grounded family.",
+      familySummary: "Retired school principal father.",
       photoKey: "profile_m2",
       membershipTier: "Silver",
-      contactEmail: "imran@demo.qabiltoo.in",
-      contactPhone: "+919811223344",
+      contactEmail: "imran.sample12@example.test",
+      contactPhone: "+919000010012",
       featured: true,
+      approvalStatus: "APPROVED",
+      otpVerified: true,
     },
     {
       id: "seed_m3",
-      fullName: "Arman Hussain",
+      fullName: "Arman Sample Hussain",
       displayName: "Arman H.",
       initials: "AH",
       age: 27,
       gender: "MALE",
-      height: "5 ft 10 in",
-      maritalStatus: "Never Married",
-      onBehalfOf: "self",
-      createdBy: "SELF",
       city: "Hyderabad",
       state: "Telangana",
       country: "India",
       motherTongue: "Telugu",
-      caste: "Sheikh",
       profession: "Cardiology Resident",
-      education: "MBBS, MD (Cardiology, pursuing)",
-      income: "₹12–15 LPA",
+      education: "MBBS, MD",
       sect: "Shia",
-      religiousLevel: "Very Practicing",
       maslak: "Ahle Tashayyu (Shia)",
-      prayerHabit: "5 times daily",
-      quranLevel: "Reads with Tajweed",
-      hijabBeard: "Yes, mostly",
-      nikahTimeline: "Within 6–12 months",
-      openToRelocate: true,
-      waliRelation: "Father",
-      waliName: "Family Coordinated",
-      waliActive: false,
       tier: "GREEN",
       trustScore: 83,
-      bio: "Third-generation doctor finishing cardiology residency in Hyderabad. I attend majalis regularly, play football to decompress, and make Ammi's shammi kebabs.",
-      partnerPreference: "A bride aged 24–29, Shia, educated, family-oriented. Hyderabad or open to moving for the right match.",
-      familySummary: "Father is an orthopaedic surgeon; mother a gynaecologist. One elder sister married in Bengaluru.",
-      fatherOccupation: "Orthopaedic Surgeon",
-      brothersCount: 0,
-      sistersCount: 1,
+      bio: "Physician finishing cardiology residency in Hyderabad.",
+      partnerPreference: "Educated, family-oriented bride.",
+      familySummary: "Doctors household in Hyderabad.",
       photoKey: "profile_m3",
       membershipTier: "Free",
-      contactEmail: "arman@demo.qabiltoo.in",
-      contactPhone: "+919849011223",
-      featured: false,
+      contactEmail: "arman.sample13@example.test",
+      contactPhone: "+919000010013",
+      approvalStatus: "APPROVED",
+      otpVerified: true,
     },
     {
       id: "seed_m4",
-      fullName: "Yusuf Patel",
+      fullName: "Yusuf Sample Patel",
       displayName: "Yusuf P.",
       initials: "YP",
       age: 26,
       gender: "MALE",
-      height: "5 ft 7 in",
-      maritalStatus: "Never Married",
-      onBehalfOf: "self",
-      createdBy: "SELF",
       city: "Bengaluru",
       state: "Karnataka",
       country: "India",
       motherTongue: "Gujarati",
-      caste: "Patel",
       profession: "Product Manager",
-      education: "B.Tech, NIT Surathkal",
-      income: "₹15–25 LPA",
-      sect: "Just Muslim",
-      religiousLevel: "Moderate",
-      maslak: "Prefer not to say",
-      prayerHabit: "Regularly",
-      quranLevel: "Reads regularly",
-      hijabBeard: "Sometimes",
-      nikahTimeline: "Within 6–12 months",
-      openToRelocate: false,
-      waliRelation: "Father",
-      waliName: "Family Coordinated",
-      waliActive: false,
+      education: "B.Tech",
       tier: "BLUE",
       trustScore: 71,
-      bio: "I build products by day and rebuild my intention by night. Love long cycling rides, historical fiction, and my mother's dhokla.",
-      partnerPreference: "A bride aged 23–28, kind-hearted and open-minded, with a personal relationship with her faith. Bengaluru preferred.",
-      familySummary: "Father is a businessman in Ahmedabad; mother a homemaker. One elder brother married with kids.",
-      fatherOccupation: "Business Owner",
-      brothersCount: 1,
-      sistersCount: 0,
+      bio: "Product builder in Bengaluru seeking purposeful companionship.",
+      partnerPreference: "Kind-hearted bride.",
+      familySummary: "Business household in Gujarat.",
       photoKey: "profile_m4",
       membershipTier: "Free",
-      contactEmail: "yusuf@demo.qabiltoo.in",
-      contactPhone: "+919880044556",
-      featured: false,
+      contactEmail: "yusuf.sample14@example.test",
+      contactPhone: "+919000010014",
+      approvalStatus: "PENDING",
+      otpVerified: true,
+      idStatus: "PENDING",
     },
     {
       id: "seed_m5",
-      fullName: "Bilal Mirza",
+      fullName: "Bilal Sample Mirza",
       displayName: "Bilal M.",
       initials: "BM",
       age: 32,
       gender: "MALE",
-      height: "5 ft 8 in",
-      maritalStatus: "Never Married",
-      onBehalfOf: "family",
       createdBy: "PARENT",
       city: "Lucknow",
       state: "Uttar Pradesh",
       country: "India",
       motherTongue: "Urdu",
-      caste: "Mirza",
       profession: "Textile Business Owner",
-      education: "B.Com, Lucknow University",
+      education: "B.Com",
       income: "₹25–50 LPA",
-      sect: "Sunni",
-      religiousLevel: "Very Practicing",
-      maslak: "Barelvi",
-      prayerHabit: "5 times daily",
       quranLevel: "Hafiz",
-      hijabBeard: "Yes, always",
-      nikahTimeline: "Within 3–6 months",
-      openToRelocate: false,
-      waliRelation: "Father",
-      waliName: "Mirza Family Patriarch",
-      waliActive: true,
       tier: "GOLD",
       trustScore: 90,
-      bio: "A Hafiz-e-Quran who runs our family's 60-year-old textile house in Lucknow. Business is in my blood; deen is my backbone.",
-      partnerPreference: "A bride aged 24–29, Hafiza or deeply connected to the Quran preferred, from a family of good akhlaq. Lucknow/UP preferred.",
-      familySummary: "The Mirzas of Chowk — a well-known textile family. Father is the patriarch; mother manages the home.",
-      fatherOccupation: "Textile Business Patriarch",
-      brothersCount: 2,
-      sistersCount: 2,
+      bio: "Hafiz-e-Quran managing multi-generation textile house in Lucknow.",
+      partnerPreference: "Grounded family with good akhlaq.",
+      familySummary: "Established Lucknow trading family.",
       photoKey: "profile_m5",
       membershipTier: "Unlimited",
-      contactEmail: "bilal@demo.qabiltoo.in",
-      contactPhone: "+919839066778",
+      contactEmail: "bilal.sample15@example.test",
+      contactPhone: "+919000010015",
       featured: true,
+      approvalStatus: "APPROVED",
+      otpVerified: true,
+      assistedOptIn: true,
+      assistedPredictionScore: 95,
     },
     {
       id: "seed_m6",
-      fullName: "Omar Faruqi",
+      fullName: "Omar Sample Faruqi",
       displayName: "Omar F.",
       initials: "OF",
       age: 29,
       gender: "MALE",
-      height: "5 ft 9 in",
-      maritalStatus: "Never Married",
-      onBehalfOf: "self",
-      createdBy: "SELF",
       city: "Chennai",
       state: "Tamil Nadu",
       country: "India",
       motherTongue: "Tamil",
-      caste: "Farooqui",
       profession: "Research Scientist",
-      education: "PhD Data Science, IIT Madras",
-      income: "₹15–25 LPA",
-      sect: "Sunni",
-      religiousLevel: "Very Practicing",
-      maslak: "Sufi",
-      prayerHabit: "Regularly",
-      quranLevel: "Reads with Tajweed",
-      hijabBeard: "Yes, mostly",
-      nikahTimeline: "Within 6–12 months",
-      openToRelocate: true,
-      waliRelation: "Father",
-      waliName: "Family Coordinated",
-      waliActive: false,
+      education: "PhD",
       tier: "GREEN",
       trustScore: 84,
-      bio: "I study climate data at a research lab in Chennai. Tamil Muslim roots, Sufi-leaning heart, and a bookshelf overflowing into two rooms.",
-      partnerPreference: "A bride aged 24–30, educated, reflective and kind. Chennai preferred or open to it.",
-      familySummary: "Father is a retired professor of Arabic; mother teaches Quran to children in our neighbourhood.",
-      fatherOccupation: "Retired Professor of Arabic",
-      brothersCount: 0,
-      sistersCount: 1,
+      bio: "Climate scientist in Chennai with Arabic literary interests.",
+      partnerPreference: "Reflective, educated partner.",
+      familySummary: "Retired professor father.",
       photoKey: "profile_m6",
       membershipTier: "Free",
-      contactEmail: "omar@demo.qabiltoo.in",
-      contactPhone: "+919840033221",
-      featured: false,
+      contactEmail: "omar.sample16@example.test",
+      contactPhone: "+919000010016",
+      approvalStatus: "APPROVED",
+      otpVerified: true,
     },
     {
       id: "seed_m7",
-      fullName: "Hamza Ali",
+      fullName: "Hamza Sample Ali",
       displayName: "Hamza A.",
       initials: "HA",
       age: 25,
       gender: "MALE",
-      height: "5 ft 6 in",
-      maritalStatus: "Never Married",
-      onBehalfOf: "self",
-      createdBy: "SELF",
       city: "Pune",
       state: "Maharashtra",
       country: "India",
       motherTongue: "Marathi",
-      caste: "Sheikh",
       profession: "Bank Officer",
-      education: "B.Com, Pune University",
-      income: "₹5–10 LPA",
-      sect: "Sunni",
-      religiousLevel: "Moderate",
-      maslak: "Tablighi Jamaat",
-      prayerHabit: "Occasionally",
-      quranLevel: "Learning",
-      hijabBeard: "Yes, mostly",
-      nikahTimeline: "Within 1–2 years",
-      openToRelocate: false,
-      waliRelation: "Father",
-      waliName: "Family Coordinated",
-      waliActive: false,
+      education: "B.Com",
       tier: "BLUE",
       trustScore: 58,
-      bio: "A banker by job and a footballer by heart. Getting better in my deen each Ramadan, Alhamdulillah. Want a wife who's my teammate toward Jannah.",
-      partnerPreference: "A bride aged 22–27, simple, cheerful and patient. Pune-based preferred.",
-      familySummary: "Father is a retired bus conductor; mother stitches clothes for neighbours. Two younger sisters.",
-      fatherOccupation: "Retired Transport Employee",
-      brothersCount: 0,
-      sistersCount: 2,
+      bio: "Pune bank officer building steady career and deen.",
+      partnerPreference: "Simple, cheerful bride.",
+      familySummary: "Working-class supportive household.",
       photoKey: "profile_m7",
       membershipTier: "Free",
-      contactEmail: "hamza@demo.qabiltoo.in",
-      contactPhone: "+919764099887",
-      featured: false,
+      contactEmail: "hamza.sample17@example.test",
+      contactPhone: "+919000010017",
+      blockedContact: true,
+      approvalStatus: "APPROVED",
+      otpVerified: true,
+      completionPercent: 38,
     },
     {
       id: "seed_m8",
-      fullName: "Tariq Mahmood",
+      fullName: "Tariq Sample Mahmood",
       displayName: "Tariq M.",
       initials: "TM",
       age: 31,
       gender: "MALE",
-      height: "5 ft 11 in",
-      maritalStatus: "Never Married",
-      onBehalfOf: "self",
-      createdBy: "SELF",
       city: "Dubai",
       state: "Dubai",
       country: "United Arab Emirates",
       motherTongue: "Urdu",
-      caste: "Sheikh",
       profession: "Aerospace Engineer",
-      education: "B.Tech Aerospace, Anna University",
-      income: "AED 35–40k/month",
-      sect: "Sunni",
-      religiousLevel: "Moderate",
-      maslak: "Ahle Hadees",
-      prayerHabit: "Regularly",
-      quranLevel: "Reads regularly",
-      hijabBeard: "Yes, always",
-      nikahTimeline: "Within 6–12 months",
-      openToRelocate: false,
-      waliRelation: "Father",
-      waliName: "Family Coordinated",
-      waliActive: false,
+      education: "B.Tech",
       tier: "GREEN",
       trustScore: 77,
-      bio: "I help build aircraft that connect the world, and believe marriage is the connection that matters most. Dubai has been home for eight years; Hyderabad is home-home.",
-      partnerPreference: "A bride aged 24–30, educated, adaptable and warm. Must be comfortable in the UAE or open to moving here.",
-      familySummary: "Parents live in Hyderabad; father a retired BHEL engineer. One elder sister in Saudi Arabia.",
-      fatherOccupation: "Retired BHEL Engineer",
-      brothersCount: 0,
-      sistersCount: 1,
+      bio: "Aerospace engineer in Dubai with Hyderabadi family roots.",
+      partnerPreference: "Adaptable, kind partner.",
+      familySummary: "Retired engineer father in Hyderabad.",
       photoKey: "profile_m8",
       membershipTier: "Gold",
-      contactEmail: "tariq@demo.qabiltoo.in",
-      contactPhone: "+971509876543",
-      featured: false,
+      contactEmail: "tariq.sample18@example.test",
+      contactPhone: "+971500001018",
+      approvalStatus: "APPROVED",
+      otpVerified: true,
     },
     {
       id: "seed_m9",
-      fullName: "Nabeel Aslam",
+      fullName: "Nabeel Sample Aslam",
       displayName: "Nabeel A.",
       initials: "NA",
       age: 33,
       gender: "MALE",
-      height: "5 ft 9 in",
       maritalStatus: "Widowed",
-      onBehalfOf: "self",
-      createdBy: "SELF",
       city: "Toronto",
       state: "Ontario",
       country: "Canada",
       motherTongue: "Kannada",
-      caste: "Sheikh",
       profession: "Finance Manager",
-      education: "CPA, Canada",
-      income: "CAD 110–130k/year",
-      sect: "Just Muslim",
-      religiousLevel: "Moderate",
-      maslak: "Prefer not to say",
-      prayerHabit: "Regularly",
-      quranLevel: "Learning",
-      hijabBeard: "Sometimes",
-      nikahTimeline: "Within 6–12 months",
-      openToRelocate: false,
-      waliRelation: "Father",
-      waliName: "Family Coordinated",
-      waliActive: false,
+      education: "CPA",
       tier: "BLUE",
       trustScore: 69,
-      bio: "Grief taught me what matters: deen, family, kindness. No children. Rebuilt quietly in Toronto with a small home and a heart ready for a gentle second chance.",
-      partnerPreference: "A sister aged 27–35, kind and family-oriented; widows and divorcees are most welcome. Must be open to life in Canada.",
-      familySummary: "Parents in Bengaluru; father a retired professor. One younger sister married in Dubai.",
-      fatherOccupation: "Retired Professor",
-      brothersCount: 0,
-      sistersCount: 1,
+      bio: "Finance manager in Toronto ready for a serene, halal second start.",
+      partnerPreference: "Kind, family-oriented sister.",
+      familySummary: "Parents in Bengaluru.",
       photoKey: "profile_m9",
       membershipTier: "Silver",
-      contactEmail: "nabeel@demo.qabiltoo.in",
-      contactPhone: "+14165550192",
-      featured: false,
+      contactEmail: "nabeel.sample19@example.test",
+      contactPhone: "+14165550119",
+      approvalStatus: "APPROVED",
+      otpVerified: true,
     },
     {
       id: "seed_m10",
-      fullName: "Sameer Khan",
-      displayName: "Sameer K.",
-      initials: "SK",
+      fullName: "Sameer Sample Qazi",
+      displayName: "Sameer Q.",
+      initials: "SQ",
       age: 27,
       gender: "MALE",
-      height: "5 ft 8 in",
-      maritalStatus: "Never Married",
-      onBehalfOf: "self",
-      createdBy: "SELF",
       city: "New Delhi",
       state: "Delhi",
       country: "India",
       motherTongue: "Hindi",
-      caste: "Khan",
       profession: "Marketing Lead",
-      education: "MBA, Jamia Millia Islamia",
-      income: "₹10–15 LPA",
+      education: "MBA",
       sect: "Shia",
-      religiousLevel: "Moderate",
-      maslak: "Ahle Tashayyu (Shia)",
-      prayerHabit: "Regularly",
-      quranLevel: "Reads regularly",
-      hijabBeard: "Sometimes",
-      nikahTimeline: "Within 6–12 months",
-      openToRelocate: true,
-      waliRelation: "Father",
-      waliName: "Family Coordinated",
-      waliActive: false,
       tier: "BLUE",
       trustScore: 66,
-      bio: "Marketing lead at a D2C brand, shayari enthusiast, and the guy who cries at every nikah. Looking for my barakah partner — someone dua-strong and drama-light.",
-      partnerPreference: "A bride aged 23–29, Shia or open to it, warm and faith-filled. Delhi/NCR preferred.",
-      familySummary: "Father is a travel agency owner; mother a homemaker. A fun, food-loving Delhi family.",
-      fatherOccupation: "Travel Agency Owner",
-      brothersCount: 0,
-      sistersCount: 0,
+      bio: "Marketing lead in Delhi seeking a barakah-centered partner.",
+      partnerPreference: "Warm, grounded partner.",
+      familySummary: "Small business household.",
       photoKey: "profile_m10",
       membershipTier: "Free",
-      contactEmail: "sameer@demo.qabiltoo.in",
-      contactPhone: "+919811445566",
-      featured: false,
+      contactEmail: "sameer.sample20@example.test",
+      contactPhone: "+919000010020",
+      approvalStatus: "DISCARDED",
+      otpVerified: false,
+      completionPercent: 28,
+    },
+    // Extra synthetic profiles covering Rejected, Deleted, Auto-Closed, and Duplicate detection pairs
+    {
+      id: "seed_m11_dup",
+      fullName: "Yusuf Sample Patel",
+      displayName: "Yusuf P. (Alt)",
+      initials: "YP",
+      age: 26,
+      gender: "MALE",
+      city: "Bengaluru",
+      state: "Karnataka",
+      country: "India",
+      motherTongue: "Gujarati",
+      profession: "Product Manager",
+      education: "B.Tech",
+      tier: "BLUE",
+      trustScore: 55,
+      bio: "",
+      photoKey: "profile_m4",
+      photoHash: "phash_yusuf_01",
+      idNumberHash: "idhash_yusuf_9104",
+      membershipTier: "Free",
+      contactEmail: "yusuf.alt14@example.test",
+      contactPhone: "+919000010014", // duplicate phone of seed_m4!
+      approvalStatus: "PENDING",
+      otpVerified: false,
+      completionPercent: 35,
     },
     {
-      id: "seed_admin_owais",
-      fullName: "Owais Khan",
-      displayName: "Owais K.",
-      initials: "OK",
-      age: 34,
-      gender: "MALE",
-      height: "5 ft 9 in",
-      maritalStatus: "Never Married",
-      onBehalfOf: "self",
-      createdBy: "SELF",
-      city: "New Delhi",
-      state: "Delhi",
+      id: "seed_f11_rej",
+      fullName: "Nadia Sample Begum",
+      displayName: "Nadia B.",
+      initials: "NB",
+      age: 25,
+      gender: "FEMALE",
+      city: "Jaipur",
+      state: "Rajasthan",
       country: "India",
       motherTongue: "Urdu",
-      caste: "Khan",
-      profession: "Platform Operations Lead",
-      education: "BTech, Jamia Millia Islamia",
-      income: "",
-      sect: "Sunni",
-      religiousLevel: "Very Practicing",
-      maslak: "Deobandi",
-      prayerHabit: "5 times daily",
-      quranLevel: "Reads regularly",
-      hijabBeard: "Yes, always",
-      nikahTimeline: "Operations",
-      openToRelocate: false,
-      waliRelation: "Operations",
-      waliName: "Qabiltoo Review Team",
-      waliActive: true,
-      tier: "GOLD",
-      trustScore: 100,
-      bio: "Operations account for the Qabiltoo review team. We verify profiles, review reports and keep this space safe and dignified for every family.",
-      partnerPreference: "",
-      familySummary: "Qabiltoo Trust & Safety Moderation Team.",
-      fatherOccupation: "Operations",
-      brothersCount: 0,
-      sistersCount: 0,
+      profession: "Designer",
+      education: "B.Des",
+      tier: "BLUE",
+      trustScore: 48,
+      bio: "External link text flagged during manual check.",
       photoKey: null,
-      membershipTier: "Unlimited",
-      contactEmail: "admin@demo.qabiltoo.in",
-      contactPhone: "+919810000001",
-      role: "admin",
-      featured: false,
+      membershipTier: "Free",
+      contactEmail: "nadia.sample22@example.test",
+      contactPhone: "+919000010022",
+      approvalStatus: "REJECTED",
+      rejectedReason: "Contact details shared in bio text — violates modesty policy.",
+      otpVerified: true,
+      active: false,
+      completionPercent: 38,
+    },
+    {
+      id: "seed_m12_del",
+      fullName: "Farhan Sample Mirza",
+      displayName: "Farhan M.",
+      initials: "FM",
+      age: 30,
+      gender: "MALE",
+      city: "Bhopal",
+      state: "Madhya Pradesh",
+      country: "India",
+      motherTongue: "Urdu",
+      profession: "Civil Engineer",
+      education: "B.E.",
+      tier: "GREEN",
+      trustScore: 76,
+      bio: "Profile closed by user after family nikah engagement.",
+      photoKey: null,
+      membershipTier: "Free",
+      contactEmail: "farhan.sample23@example.test",
+      contactPhone: "+919000010023",
+      approvalStatus: "AUTO_CLOSED",
+      autoCloseReason: "Inactive > 180 days",
+      deletedAt: now - 86400_000 * 15,
+      autoClosedAt: now - 86400_000 * 15,
+      active: false,
+      otpVerified: true,
+      completionPercent: 60,
     },
   ];
 
@@ -1284,74 +1313,97 @@ function buildSeedProfiles(): DbProfile[] {
     "seed_m9",
   ]);
 
-  return raw.map((item) => ({
-    id: item.id,
-    ownerId: item.id,
-    fullName: item.fullName,
-    displayName: item.displayName,
-    initials: item.initials || item.displayName.slice(0, 2).toUpperCase(),
-    age: item.age || 26,
-    gender: item.gender,
-    height: item.height || "5 ft 6 in",
-    maritalStatus: item.maritalStatus || "Never Married",
-    onBehalfOf: item.onBehalfOf || "self",
-    createdBy: item.createdBy || "SELF",
-    nationality:
-      item.country === "United Kingdom"
-        ? "British"
-        : item.country === "Canada"
-          ? "Canadian"
-          : item.country === "United Arab Emirates"
-            ? "Emirati / NRI"
-            : "Indian",
-    motherTongue: item.motherTongue || "Urdu",
-    caste: item.caste || "Sheikh",
-    city: item.city || "Mumbai",
-    state: item.state || "Maharashtra",
-    country: item.country || "India",
-    profession: item.profession || "Professional",
-    education: item.education || "Graduate",
-    income: item.income || "",
-    sect: item.sect || "Sunni",
-    religiousLevel: item.religiousLevel || "Practicing",
-    maslak: item.maslak || "",
-    maslakOther: "",
-    sectAndPractice: `${item.sect || "Sunni"} • ${item.religiousLevel || "Practicing"}`,
-    prayerHabit: item.prayerHabit || "5 times daily",
-    quranLevel: item.quranLevel || "Reads regularly",
-    hijabBeard: item.hijabBeard || "Yes, mostly",
-    nikahTimeline: item.nikahTimeline || "Within 6–12 months",
-    openToRelocate: item.openToRelocate ?? true,
-    waliRelation: item.waliRelation || "Father",
-    waliName: item.waliName || "Family Coordinated",
-    waliActive: item.waliActive ?? false,
-    tier: item.tier || "BLUE",
-    trustScore: item.trustScore || 75,
-    bio: item.bio || "",
-    partnerPreference: item.partnerPreference || "",
-    familySummary: item.familySummary || "",
-    fatherName: "",
-    motherName: "",
-    brothersCount: item.brothersCount ?? 0,
-    sistersCount: item.sistersCount ?? 0,
-    fatherOccupation: item.fatherOccupation || "",
-    fatherOccupationOther: "",
-    photoKey: item.photoKey ?? null,
-    photoGallery: [],
-    photoPrivacy: publicDemoIds.has(item.id) ? "all_verified" : "private",
-    membershipTier: item.membershipTier || "Free",
-    contactVisibility: "after_accept",
-    role: item.role || "member",
-    active: true,
-    featured: Boolean(item.featured),
-    idStatus: "APPROVED",
-    idDeferred: false,
-    contactEmail: item.contactEmail || "",
-    contactPhone: item.contactPhone || "",
-    isSeededDemo: true,
-    createdAt: now,
-    updatedAt: now,
-  }));
+  return raw.map((item, idx) => {
+    const profile: DbProfile = {
+      id: item.id,
+      ownerId: item.id,
+      memberCode: `QB${1001 + idx}`,
+      fullName: item.fullName,
+      displayName: item.displayName,
+      initials: item.initials || item.displayName.slice(0, 2).toUpperCase(),
+      age: item.age || 26,
+      gender: item.gender,
+      height: item.height || "5 ft 6 in",
+      maritalStatus: item.maritalStatus || "Never Married",
+      onBehalfOf: item.createdBy && item.createdBy !== "SELF" ? "family" : "self",
+      createdBy: item.createdBy || "SELF",
+      nationality:
+        item.country === "United Kingdom"
+          ? "British"
+          : item.country === "Canada"
+            ? "Canadian"
+            : item.country === "United Arab Emirates"
+              ? "UAE Resident"
+              : item.country === "Saudi Arabia"
+                ? "Saudi Resident"
+                : "Indian",
+      motherTongue: item.motherTongue || "Urdu",
+      caste: item.caste || "Sheikh",
+      city: item.city || "Mumbai",
+      state: item.state || "Maharashtra",
+      country: item.country || "India",
+      profession: item.profession || "Professional",
+      education: item.education || "Graduate",
+      income: item.income || "",
+      sect: item.sect || "Sunni",
+      religiousLevel: item.religiousLevel || "Practicing",
+      maslak: item.maslak || "",
+      maslakOther: "",
+      sectAndPractice: `${item.sect || "Sunni"} • ${item.religiousLevel || "Practicing"}`,
+      prayerHabit: item.prayerHabit || "5 times daily",
+      quranLevel: item.quranLevel || "Reads regularly",
+      hijabBeard: item.hijabBeard || "Yes, mostly",
+      nikahTimeline: item.nikahTimeline || "Within 6–12 months",
+      openToRelocate: item.openToRelocate ?? true,
+      waliRelation: item.waliRelation || "Father",
+      waliName: item.waliName || "Family Coordinated",
+      waliActive: item.waliActive ?? false,
+      tier: item.tier || "BLUE",
+      trustScore: item.trustScore || 75,
+      completionPercent: 0,
+      bio: item.bio ?? "",
+      partnerPreference: item.partnerPreference ?? "",
+      familySummary: item.familySummary ?? "",
+      fatherName: "",
+      motherName: "",
+      brothersCount: item.brothersCount ?? 0,
+      sistersCount: item.sistersCount ?? 0,
+      fatherOccupation: item.fatherOccupation || "",
+      fatherOccupationOther: "",
+      photoKey: item.photoKey ?? null,
+      photoGallery: [],
+      photoPrivacy: publicDemoIds.has(item.id) ? "all_verified" : "private",
+      photoHash: item.photoHash || (item.id === "seed_m4" ? "phash_yusuf_01" : `phash_${item.id}`),
+      idNumberHash: item.idNumberHash || (item.id === "seed_m4" ? "idhash_yusuf_9104" : `idhash_${item.id}`),
+      membershipTier: item.membershipTier || "Free",
+      contactVisibility: "after_accept",
+      role: "member",
+      active: item.active ?? item.approvalStatus === "APPROVED",
+      featured: Boolean(item.featured),
+      idStatus: item.idStatus || (item.approvalStatus === "APPROVED" ? "APPROVED" : "PENDING"),
+      idDeferred: false,
+      approvalStatus: item.approvalStatus || "APPROVED",
+      otpVerified: item.otpVerified ?? true,
+      blockedContact: Boolean(item.blockedContact),
+      assistedOptIn: Boolean(item.assistedOptIn),
+      assistedPredictionScore: item.assistedPredictionScore ?? (item.membershipTier === "Unlimited" ? 85 : 42),
+      rejectedReason: item.rejectedReason || "",
+      autoCloseReason: item.autoCloseReason || "",
+      deletedAt: item.deletedAt ?? null,
+      autoClosedAt: item.autoClosedAt ?? null,
+      approvedByStaffId: item.approvalStatus === "APPROVED" ? item.approvedByStaffId || "staff_admin_sample" : null,
+      approvedByName: item.approvalStatus === "APPROVED" ? item.approvedByName || "Sana Staff" : null,
+      approvedAt: item.approvalStatus === "APPROVED" ? now - 86400_000 * (idx + 1) : null,
+      lastLoginAt: item.id === "seed_m12_del" ? now - 86400_000 * 210 : now - idx * 3600_000,
+      contactEmail: item.contactEmail || `${item.id}@example.test`,
+      contactPhone: item.contactPhone || `+919000010${String(idx).padStart(3, "0")}`,
+      isSeededDemo: true,
+      createdAt: now - 86400_000 * (25 - (idx % 20)),
+      updatedAt: now - 3600_000 * idx,
+    };
+    profile.completionPercent = item.completionPercent ?? calculateProfileCompletionPercent(profile);
+    return profile;
+  });
 }
 
 function buildSeedStories(): DbStory[] {
@@ -1359,104 +1411,188 @@ function buildSeedStories(): DbStory[] {
   return [
     {
       id: "story_mariam_junaid",
-      coupleNames: "Mariam & Junaid",
+      coupleNames: "Mariam & Junaid (Sample)",
       title: "Two Families, One Bismillah",
       quote: "Our fathers spoke on the very second day after matching — Qabiltoo kept everything dignified.",
       story:
-        "We matched through Qabiltoo after our families aligned on deen and family values. Within two weeks our parents met over tea, and our nikah took place in winter with barakah.",
+        "We matched through Qabiltoo after our families aligned on deen and family values. Within two weeks our parents met over tea.",
       city: "Hyderabad",
       country: "India",
       marriedAt: "December 2025",
       featured: true,
       approved: true,
+      status: "APPROVED",
       imageKey: "success_couple_1",
       createdAt: now - 100000,
     },
     {
       id: "story_sara_imran",
-      coupleNames: "Sara & Imran",
+      coupleNames: "Sara & Imran (Sample)",
       title: "Privacy First Built Real Trust",
       quote: "Knowing photos stayed private until mutual acceptance gave my family complete peace of mind.",
       story:
-        "Sara's wali reviewed our conversation from day one using Qabiltoo's Guardian-Aware Mode. Every step felt respectful, purposeful, and free from endless swiping.",
+        "Guardian-Aware Mode allowed both families to coordinate respectfully from day one without casual swiping.",
       city: "Mumbai",
       country: "India",
       marriedAt: "January 2026",
       featured: true,
       approved: true,
+      status: "APPROVED",
       imageKey: "success_couple_2",
       createdAt: now - 90000,
     },
     {
       id: "story_zara_fahad",
-      coupleNames: "Zara & Fahad",
+      coupleNames: "Zara & Fahad (Sample)",
       title: "Connected Across Dubai & Delhi",
       quote: "AI Rishta recommended our profiles based on values and relocation openness — MashaAllah!",
-      story:
-        "Living in different countries made searching tough, but Qabiltoo's verified badges and Matchmaker AI brought our families together seamlessly.",
+      story: "Verified badges and clear expectations brought both households together across borders.",
       city: "Dubai",
       country: "United Arab Emirates",
       marriedAt: "February 2026",
       featured: true,
       approved: true,
+      status: "APPROVED",
       imageKey: "success_couple_3",
       createdAt: now - 80000,
     },
     {
-      id: "story_aisha_rehan",
-      coupleNames: "Aisha & Rehan",
-      title: "From Simple Biodata to Nikah",
-      quote: "Clear expectations on deen, family, and timeline saved months of guesswork.",
-      story:
-        "Both of our parents appreciated the transparent verification tiers and structured biodata. We held a simple masjid nikah surrounded by family.",
-      city: "Bengaluru",
-      country: "India",
-      marriedAt: "March 2026",
-      featured: true,
-      approved: true,
-      imageKey: "success_couple_4",
-      createdAt: now - 70000,
-    },
-    {
-      id: "story_nikhat_adnan",
-      coupleNames: "Nikhat & Adnan",
-      title: "A Second Chance Filled With Sabr",
-      quote: "Qabiltoo welcomed my journey with warmth, privacy, and zero judgement.",
-      story:
-        "Finding a compassionate partner after divorce felt daunting until we met on Qabiltoo. Both our families are grateful every day.",
+      id: "story_pending_sample",
+      coupleNames: "Noor & Tariq (Sample)",
+      title: "Awaiting Story Moderation",
+      quote: "Grateful for Wali-first introductions.",
+      story: "Submitted by a newly married couple awaiting staff moderation.",
       city: "Lucknow",
       country: "India",
-      marriedAt: "April 2026",
-      featured: true,
-      approved: true,
-      imageKey: "success_couple_5",
-      createdAt: now - 60000,
+      marriedAt: "May 2026",
+      featured: false,
+      approved: false,
+      status: "PENDING",
+      imageKey: "success_couple_4",
+      createdAt: now - 10000,
     },
   ];
 }
 
-function buildInitialStore(): StoreSnapshot {
+function buildSeedStaffUsers(): DbStaffUser[] {
+  const now = Date.now();
+  // Never ship an active default password in production; non-demo staff records start with an unreachable placeholder hash
+  // until created or reset by a Super Admin via bootstrap or Staff Management.
+  const unreachableHash = `$pbkdf2-sha256$120000$${crypto.randomBytes(16).toString("base64")}$${crypto.randomBytes(32).toString("base64")}`;
+  const list: DbStaffUser[] = [
+    {
+      id: "staff_admin_sample",
+      staffId: "sana.admin",
+      email: "sana.staff@example.test",
+      employeeName: "Sana Staff",
+      role: "ADMIN",
+      passwordHash: unreachableHash,
+      active: true,
+      isDemo: false,
+      twoFactorSecret: null,
+      twoFactorEnabled: false,
+      lastLoginAt: now - 7200_000,
+      createdAt: now - 86400_000 * 30,
+      updatedAt: now - 7200_000,
+    },
+    {
+      id: "staff_support_sample",
+      staffId: "hamza.support",
+      email: "hamza.staff@example.test",
+      employeeName: "Hamza Support",
+      role: "SUPPORT",
+      passwordHash: unreachableHash,
+      active: true,
+      isDemo: false,
+      twoFactorSecret: null,
+      twoFactorEnabled: false,
+      lastLoginAt: now - 3600_000,
+      createdAt: now - 86400_000 * 20,
+      updatedAt: now - 3600_000,
+    },
+    {
+      id: "staff_sales_sample",
+      staffId: "zainab.sales",
+      email: "zainab.staff@example.test",
+      employeeName: "Zainab Sales",
+      role: "SALES",
+      passwordHash: unreachableHash,
+      active: true,
+      isDemo: false,
+      twoFactorSecret: null,
+      twoFactorEnabled: false,
+      lastLoginAt: now - 5400_000,
+      createdAt: now - 86400_000 * 20,
+      updatedAt: now - 5400_000,
+    },
+  ];
+  if (process.env.DEMO_MODE === "true") {
+    list.push({
+      id: "staff_demo_viewer",
+      staffId: "demo.admin",
+      email: "demo.admin@example.test",
+      employeeName: "Demo Reviewer",
+      role: "VIEWER",
+      passwordHash: hashPassword("Demo@12345"),
+      active: true,
+      isDemo: true,
+      twoFactorSecret: null,
+      twoFactorEnabled: false,
+      lastLoginAt: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+  return list;
+}
+
+export function buildInitialStore(): StoreSnapshot {
   const now = Date.now();
   const profiles = buildSeedProfiles();
+  const staffUsers = buildSeedStaffUsers();
+
   return {
-    users: [
-      {
-        id: "seed_admin_owais",
-        email: "admin@demo.qabiltoo.in",
-        phone: "+919810000001",
-        emailVerified: true,
-        passwordHash: null,
-        googleLinked: false,
-        isAdmin: true,
-        createdAt: now,
-      },
-    ],
+    users: profiles.map((p) => ({
+      id: p.id,
+      email: p.contactEmail,
+      phone: p.contactPhone,
+      emailVerified: p.otpVerified,
+      passwordHash: null,
+      googleLinked: false,
+      isAdmin: false,
+      createdAt: p.createdAt,
+    })),
     profiles,
     privateContacts: [],
     blocked: [],
-    shortlists: [],
+    shortlists: [{ ownerUid: "seed_f1", targetUid: "seed_m1" }],
     unlockedContacts: [],
-    proposals: [],
+    proposals: [
+      {
+        id: "prop_seed_1",
+        fromUid: "seed_m1",
+        fromName: "Zayd A.",
+        toUid: "seed_f1",
+        toName: "Amina S.",
+        participantUids: ["seed_m1", "seed_f1"],
+        note: "Assalamu Alaikum, our families share similar deen values and Mumbai roots.",
+        status: "ACCEPTED",
+        createdAt: now - 86400_000 * 3,
+        updatedAt: now - 86400_000 * 2,
+      },
+      {
+        id: "prop_seed_2",
+        fromUid: "seed_m3",
+        fromName: "Arman H.",
+        toUid: "seed_f3",
+        toName: "Fatima R.",
+        participantUids: ["seed_m3", "seed_f3"],
+        note: "Respected family medical background in Hyderabad; would be honored to speak with Wali.",
+        status: "PENDING",
+        createdAt: now - 3600_000 * 5,
+        updatedAt: now - 3600_000 * 5,
+      },
+    ],
     photoRequests: [],
     matches: [],
     chatMessages: [],
@@ -1465,10 +1601,10 @@ function buildInitialStore(): StoreSnapshot {
         id: "ver_demo_1",
         userId: "seed_f2",
         profileId: "seed_f2",
-        memberName: "Zoya Khan",
+        memberName: "Zoya Sample Khan",
         city: "New Delhi",
         documentType: "Passport",
-        waliContactStatus: "Father: Justice (Retd.) Ameer Khan",
+        waliContactStatus: "Father: Ameer Khan (Sample)",
         submittedAt: "2 hours ago",
         targetTier: "GOLD",
         decision: "PENDING",
@@ -1478,7 +1614,7 @@ function buildInitialStore(): StoreSnapshot {
         hasFrontFile: true,
         hasBackFile: false,
         guardianDocSubmitted: true,
-        frontDocId: "",
+        frontDocId: "iddoc_sample_1",
         backDocId: "",
         guardianDocId: "",
         createdAt: now - 7200_000,
@@ -1488,7 +1624,7 @@ function buildInitialStore(): StoreSnapshot {
         id: "ver_demo_2",
         userId: "seed_m4",
         profileId: "seed_m4",
-        memberName: "Yusuf Patel",
+        memberName: "Yusuf Sample Patel",
         city: "Bengaluru",
         documentType: "Aadhaar",
         waliContactStatus: "Father: Family Coordinated",
@@ -1501,24 +1637,58 @@ function buildInitialStore(): StoreSnapshot {
         hasFrontFile: true,
         hasBackFile: true,
         guardianDocSubmitted: false,
-        frontDocId: "",
+        frontDocId: "iddoc_sample_2",
         backDocId: "",
         guardianDocId: "",
         createdAt: now - 86400_000,
         updatedAt: now - 86400_000,
       },
     ],
-    privateIdDocs: [],
+    privateIdDocs: [
+      {
+        id: "iddoc_sample_1",
+        ownerUid: "seed_f2",
+        docType: "Passport",
+        lastFourDigits: "4821",
+        fileName: "sample-passport-masked.svg",
+        mimeType: "image/svg+xml",
+        encodedDataUri:
+          "data:image/svg+xml;utf8," +
+          encodeURIComponent(
+            `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="240"><rect width="100%" height="100%" fill="#0B5345"/><rect x="16" y="16" width="388" height="208" rx="14" fill="#FBF7F0" stroke="#D4AF37" stroke-width="3"/><text x="36" y="64" font-family="sans-serif" font-size="18" font-weight="bold" fill="#0B5345">SAMPLE VERIFICATION DOC</text><text x="36" y="108" font-family="sans-serif" font-size="14" fill="#333">Holder: Zoya Sample Khan (QB1002)</text><text x="36" y="138" font-family="sans-serif" font-size="14" fill="#333">Document: Passport •••• 4821</text><text x="36" y="176" font-family="sans-serif" font-size="12" fill="#0B5345">Synthetic test image only</text></svg>`,
+          ),
+        side: "front",
+        createdAt: now - 7200_000,
+      },
+      {
+        id: "iddoc_sample_2",
+        ownerUid: "seed_m4",
+        docType: "Aadhaar",
+        lastFourDigits: "9104",
+        fileName: "sample-aadhaar-masked.svg",
+        mimeType: "image/svg+xml",
+        encodedDataUri:
+          "data:image/svg+xml;utf8," +
+          encodeURIComponent(
+            `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="240"><rect width="100%" height="100%" fill="#1E293B"/><rect x="16" y="16" width="388" height="208" rx="14" fill="#FFFFFF" stroke="#0B5345" stroke-width="3"/><text x="36" y="64" font-family="sans-serif" font-size="18" font-weight="bold" fill="#0B5345">SAMPLE VERIFICATION DOC</text><text x="36" y="108" font-family="sans-serif" font-size="14" fill="#333">Holder: Yusuf Sample Patel (QB1014)</text><text x="36" y="138" font-family="sans-serif" font-size="14" fill="#333">Document: Aadhaar •••• 9104</text><text x="36" y="176" font-family="sans-serif" font-size="12" fill="#64748B">Synthetic test image only</text></svg>`,
+          ),
+        side: "front",
+        createdAt: now - 86400_000,
+      },
+    ],
     reports: [
       {
         id: "rep_demo_1",
         reporterUid: "seed_f1",
-        reporterName: "Ayesha S.",
+        reporterName: "Amina S.",
         reportedProfileId: "seed_m7",
         reportedMemberName: "Hamza A.",
         reason: "Unresponsive after family intro",
         details: "Requested clarification on nikah timeline.",
         status: "OPEN",
+        assignedStaffId: "staff_support_sample",
+        eName: "Hamza Support",
+        resolution: "",
         createdAt: now - 3600_000,
         updatedAt: now - 3600_000,
       },
@@ -1529,9 +1699,9 @@ function buildInitialStore(): StoreSnapshot {
         id: "lead_demo_1",
         userId: "seed_f2",
         profileId: "seed_f2",
-        memberName: "Zoya Khan",
-        mobileNumber: "+91 99100 45677",
-        email: "zoya@demo.qabiltoo.in",
+        memberName: "Zoya Sample Khan",
+        mobileNumber: "+919000010002",
+        email: "zoya.sample02@example.test",
         stage: "VISITOR",
         planId: "",
         planName: "",
@@ -1547,16 +1717,16 @@ function buildInitialStore(): StoreSnapshot {
         id: "lead_demo_2",
         userId: "seed_m8",
         profileId: "seed_m8",
-        memberName: "Tariq Mahmood",
-        mobileNumber: "+971 50 987 6543",
-        email: "tariq@demo.qabiltoo.in",
+        memberName: "Tariq Sample Mahmood",
+        mobileNumber: "+971500001018",
+        email: "tariq.sample18@example.test",
         stage: "INTERESTED",
         planId: "gold-3m",
-        planName: "Gold (3 Months)",
+        planName: "Gold Plan - 3 Months",
         planPriceInr: 2599,
         membershipValidity: "3 Months",
         followUpStatus: "CALLED",
-        followUpNotes: "Clicked Unlimited Plan from Dubai; follow-up scheduled.",
+        followUpNotes: "Clicked Unlimited Plan; follow-up scheduled.",
         activityAt: "Yesterday",
         createdAt: now - 90000_000,
         updatedAt: now - 40000_000,
@@ -1565,14 +1735,14 @@ function buildInitialStore(): StoreSnapshot {
         id: "lead_demo_3",
         userId: "seed_m5",
         profileId: "seed_m5",
-        memberName: "Bilal Mirza",
-        mobileNumber: "+91 98390 66778",
-        email: "bilal@demo.qabiltoo.in",
+        memberName: "Bilal Sample Mirza",
+        mobileNumber: "+919000010015",
+        email: "bilal.sample15@example.test",
         stage: "PURCHASED",
         planId: "unlimited",
-        planName: "Unlimited Nikah Concierge",
-        planPriceInr: 9999,
-        membershipValidity: "Until Nikah",
+        planName: "Unlimited Plan - Until You Marry",
+        planPriceInr: 6999,
+        membershipValidity: "Until You Marry",
         followUpStatus: "CONVERTED",
         followUpNotes: "Active Assisted & Unlimited plan member.",
         activityAt: "3 days ago",
@@ -1583,10 +1753,10 @@ function buildInitialStore(): StoreSnapshot {
     profileViews: [],
     crmRecords: profiles.map((p, idx) => ({
       profileId: p.id,
-      crmCode: `QB-${String(1001 + idx)}`,
+      crmCode: p.memberCode || `QB${1001 + idx}`,
       stage: p.membershipTier !== "Free" ? "ASSISTED_COUNSELING" : "ACTIVE_MATCHMAKING",
       accountStatus: p.active ? "ACTIVE" : "SUSPENDED",
-      assignedCounselor: "Owais Khan",
+      assignedCounselor: idx % 2 === 0 ? "Sana Staff" : "Zainab Sales",
       lastContactedAt: "Today",
       nextFollowUpDate: "In 3 days",
       notes: "",
@@ -1594,6 +1764,479 @@ function buildInitialStore(): StoreSnapshot {
     })),
     otpChallenges: [],
     authLockouts: [],
+    staffUsers,
+    callBackRequests: [
+      {
+        id: "cb_1",
+        memberId: "seed_f2",
+        type: "Plan Page",
+        status: "OPEN",
+        assignedStaffId: null,
+        eName: "",
+        notes: "Asked for family consultation on Unlimited Plan.",
+        seen: false,
+        createdAt: now - 1800_000,
+        updatedAt: now - 1800_000,
+      },
+      {
+        id: "cb_2",
+        memberId: "seed_f6",
+        type: "suspicious",
+        status: "IN_PROGRESS",
+        assignedStaffId: "staff_support_sample",
+        eName: "Hamza Support",
+        notes: "Unverified duplicate OTP attempts triggered callback review.",
+        seen: true,
+        createdAt: now - 7200_000,
+        updatedAt: now - 3600_000,
+      },
+    ],
+    planVisits: [
+      {
+        id: "pv_1",
+        memberId: "seed_f2",
+        device: "Android",
+        seen: false,
+        seenByStaffId: null,
+        eName: "",
+        visitedAt: now - 1200_000,
+      },
+      {
+        id: "pv_2",
+        memberId: "seed_f8",
+        device: "iOS",
+        seen: false,
+        seenByStaffId: null,
+        eName: "",
+        visitedAt: now - 3600_000,
+      },
+      {
+        id: "pv_3",
+        memberId: "seed_m4",
+        device: "Web",
+        seen: true,
+        seenByStaffId: "staff_sales_sample",
+        eName: "Zainab Sales",
+        visitedAt: now - 86400_000,
+      },
+    ],
+    paymentOrders: [
+      {
+        id: "pay_1",
+        orderCode: "ORD-QB-9001",
+        memberId: "seed_m5",
+        plan: "Unlimited Plan - Until You Marry",
+        amount: 6999,
+        currency: "INR",
+        gateway: "razorpay",
+        gatewayOrderId: "order_sample_9001",
+        gatewayPaymentId: "pay_sample_9001",
+        status: "paid razorpay_checkout",
+        type: "Direct",
+        couponCode: null,
+        staffId: "staff_sales_sample",
+        eName: "Zainab Sales",
+        notes: "Verified Razorpay checkout.",
+        seen: true,
+        percentSnapshot: 92,
+        createdAt: now - 86400_000 * 3,
+        updatedAt: now - 86400_000 * 3,
+      },
+      {
+        id: "pay_2",
+        orderCode: "ORD-QB-9002",
+        memberId: "seed_f8",
+        plan: "Basic Plan - 3 Months",
+        amount: 64,
+        currency: "SAR",
+        gateway: "razorpay",
+        gatewayOrderId: "order_sample_9002",
+        gatewayPaymentId: null,
+        status: "pending razorpay_checkout",
+        type: "Live Discount",
+        couponCode: "NIKAH10",
+        staffId: null,
+        eName: "",
+        notes: "",
+        seen: false,
+        percentSnapshot: 36,
+        createdAt: now - 5400_000,
+        updatedAt: now - 5400_000,
+      },
+      {
+        id: "pay_3",
+        orderCode: "ORD-QB-9003",
+        memberId: "seed_f6",
+        plan: "Gold Plan - Till You Marry",
+        amount: 4999,
+        currency: "INR",
+        gateway: "razorpay",
+        gatewayOrderId: "order_sample_9003",
+        gatewayPaymentId: null,
+        status: "failed details",
+        type: "QR Code",
+        couponCode: null,
+        staffId: "staff_sales_sample",
+        eName: "Zainab Sales",
+        notes: "UPI timeout on first attempt.",
+        seen: false,
+        percentSnapshot: 32,
+        createdAt: now - 10800_000,
+        updatedAt: now - 10800_000,
+      },
+      {
+        id: "pay_4",
+        orderCode: "ORD-QB-9004",
+        memberId: "seed_f3",
+        plan: "Assisted Plan - 6 Months",
+        amount: 9999,
+        currency: "INR",
+        gateway: "manual",
+        gatewayOrderId: null,
+        gatewayPaymentId: "MAN-9004",
+        status: "paid details",
+        type: "Admin",
+        couponCode: null,
+        staffId: "staff_admin_sample",
+        eName: "Sana Staff",
+        notes: "NEFT family transfer verified.",
+        seen: true,
+        percentSnapshot: 95,
+        createdAt: now - 86400_000 * 6,
+        updatedAt: now - 86400_000 * 6,
+      },
+    ],
+    supportMessages: [
+      {
+        id: "smsg_1",
+        memberId: "seed_f2",
+        staffId: "staff_support_sample",
+        eName: "Hamza Support",
+        body: "Assalamu Alaikum team, could you verify my father's Wali consent form today?",
+        direction: "INBOUND",
+        starred: true,
+        isHelpMsg: true,
+        readAt: null,
+        createdAt: now - 2400_000,
+      },
+      {
+        id: "smsg_2",
+        memberId: "seed_m4",
+        staffId: "staff_support_sample",
+        eName: "Hamza Support",
+        body: "How do I upgrade from Free to Unlimited Plan with family discount?",
+        direction: "INBOUND",
+        starred: false,
+        isHelpMsg: false,
+        readAt: null,
+        createdAt: now - 5400_000,
+      },
+      {
+        id: "smsg_3",
+        memberId: "seed_f3",
+        staffId: "staff_support_sample",
+        eName: "Hamza Support",
+        body: "Wa Alaikum Assalam, your Assisted profile schedule has been updated.",
+        direction: "OUTBOUND",
+        starred: true,
+        isHelpMsg: false,
+        readAt: now - 3600_000,
+        createdAt: now - 7200_000,
+      },
+    ],
+    aiScreenings: [
+      {
+        id: "ais_1",
+        memberId: "seed_f2",
+        result: "PENDING",
+        score: 74,
+        reason: "ID verification submitted; awaiting human review of passport image.",
+        overriddenBy: null,
+        modelUsed: "rules-fallback",
+        createdAt: now - 7200_000,
+        updatedAt: now - 7200_000,
+      },
+      {
+        id: "ais_2",
+        memberId: "seed_m4",
+        result: "PENDING",
+        score: 65,
+        reason: "Possible duplicate phone/photo match detected against QB1021.",
+        overriddenBy: null,
+        modelUsed: "rules-fallback",
+        createdAt: now - 86400_000,
+        updatedAt: now - 86400_000,
+      },
+      {
+        id: "ais_3",
+        memberId: "seed_f1",
+        result: "ACCEPTED",
+        score: 96,
+        reason: "Complete bio, verified Wali, high modesty & ID score.",
+        overriddenBy: null,
+        modelUsed: "gemini-4-hydrogen",
+        createdAt: now - 86400_000 * 5,
+        updatedAt: now - 86400_000 * 5,
+      },
+    ],
+    assistedPlans: [
+      {
+        id: "asp_1",
+        memberId: "seed_f3",
+        staffId: "staff_admin_sample",
+        eName: "Sana Staff",
+        planName: "Unlimited Assisted",
+        status: "ACTIVE",
+        startsAt: now - 86400_000 * 14,
+        expiresAt: now + 86400_000 * 165,
+        preScheduledProfileIds: ["seed_m1", "seed_m3"],
+        createdAt: now - 86400_000 * 14,
+        updatedAt: now - 86400_000 * 2,
+      },
+      {
+        id: "asp_2",
+        memberId: "seed_f10",
+        staffId: "staff_sales_sample",
+        eName: "Zainab Sales",
+        planName: "Assisted 6 Months",
+        status: "ACTIVE",
+        startsAt: now - 86400_000 * 7,
+        expiresAt: now + 86400_000 * 170,
+        preScheduledProfileIds: [], // Empty Pre Scheduled example
+        createdAt: now - 86400_000 * 7,
+        updatedAt: now - 86400_000 * 7,
+      },
+      {
+        id: "asp_3",
+        memberId: "seed_m5",
+        staffId: "staff_sales_sample",
+        eName: "Zainab Sales",
+        planName: "Assisted 3 Months",
+        status: "EXPIRED",
+        startsAt: now - 86400_000 * 120,
+        expiresAt: now - 86400_000 * 10,
+        preScheduledProfileIds: ["seed_f4"],
+        createdAt: now - 86400_000 * 120,
+        updatedAt: now - 86400_000 * 10,
+      },
+    ],
+    assistedLogs: [
+      {
+        id: "asl_1",
+        assistedPlanId: "asp_1",
+        memberId: "seed_f3",
+        staffId: "staff_admin_sample",
+        eName: "Sana Staff",
+        action: "PROFILE_SHORTLISTED",
+        notes: "Shared QB1011 & QB1013 summary with guardian.",
+        createdAt: now - 86400_000 * 2,
+      },
+    ],
+    profileShares: [
+      {
+        id: "ps_1",
+        memberId: "seed_f3",
+        sharedProfileId: "seed_m1",
+        recipient: "+919000010003",
+        recipientType: "Guardian",
+        channel: "wa.me",
+        sentBy: "staff_admin_sample",
+        eName: "Sana Staff",
+        templateName: "Wali Introduction Card",
+        messagePreview: "Assalamu Alaikum! Respectful rishta card for Zayd A. (QB1011, 28y, Mumbai, M.Tech).",
+        status: "SENT",
+        createdAt: now - 86400_000,
+      },
+    ],
+    callLogs: [
+      {
+        id: "call_1",
+        memberId: "seed_f2",
+        staffId: "staff_sales_sample",
+        eName: "Zainab Sales",
+        direction: "OUTBOUND",
+        channel: "tel",
+        durationSec: 340,
+        outcome: "Connected — Plan Explained",
+        qualityScore: 5,
+        notes: "Clear halal positioning; family reviewing Unlimited Plan.",
+        reviewedByStaffId: "staff_admin_sample",
+        createdAt: now - 14400_000,
+      },
+      {
+        id: "call_2",
+        memberId: "seed_m8",
+        staffId: "staff_support_sample",
+        eName: "Hamza Support",
+        direction: "INBOUND",
+        channel: "tel",
+        durationSec: 215,
+        outcome: "Support Query Resolved",
+        qualityScore: 4,
+        notes: "Assisted with Wali privacy lock question.",
+        reviewedByStaffId: "staff_admin_sample",
+        createdAt: now - 28800_000,
+      },
+    ],
+    accessLogs: [
+      {
+        id: "acl_1",
+        staffId: "staff_admin_sample",
+        staffName: "Sana Staff",
+        role: "ADMIN",
+        action: "STAFF_LOGIN",
+        resource: "admin_auth",
+        targetId: "staff_admin_sample",
+        ip: "127.0.0.1",
+        userAgent: "Seed/System",
+        details: "Sample audit log baseline entry.",
+        createdAt: now - 7200_000,
+      },
+    ],
+    duplicateDecisions: [
+      {
+        id: "dup_1",
+        memberAId: "seed_m4",
+        memberBId: "seed_m11_dup",
+        reason: "Matching phone (+919000010014), photo hash & city/name",
+        confidence: 96,
+        status: "OPEN",
+        resolvedByStaffId: null,
+        createdAt: now - 43200_000,
+        updatedAt: now - 43200_000,
+      },
+    ],
+    socialComments: [
+      {
+        id: "cmt_1",
+        author: "Amina S. (Mumbai)",
+        city: "Mumbai",
+        body: "Alhamdulillah, the photo blur and Wali controls made my parents trust online nikah search.",
+        status: "APPROVED",
+        createdAt: now - 86400_000 * 4,
+      },
+      {
+        id: "cmt_2",
+        author: "Visitor Inquiry",
+        city: "Riyadh",
+        body: "Please share SAR payment guidance for Gulf families.",
+        status: "PENDING",
+        createdAt: now - 10800_000,
+      },
+    ],
+    couponCodes: [
+      { id: "cpn_1", code: "NIKAH10", discountPercent: 10, currency: "ALL", active: true, createdAt: now - 86400_000 * 10 },
+      { id: "cpn_2", code: "RAMADAN20", discountPercent: 20, currency: "INR", active: true, createdAt: now - 86400_000 * 5 },
+    ],
+    adminSettings: {
+      frontendPages: {
+        heroBannerText: "Privacy-first, guardian-approved Muslim matrimony for dignified families.",
+        aboutSummary: "Qabiltoo centers Islamic adab, manual ID verification, and parental involvement.",
+        faqSummary: "Photos stay blurred until approved; contact details remain protected.",
+        contactSummary: "care@example.test · Dedicated family support desk",
+        privacySummary: "DPDP Act 2023 compliant encryption, PII masking, and instant deletion support.",
+        termsSummary: "Strictly halal nikah-intent community guidelines with zero tolerance for casual dating.",
+      },
+      payments: {
+        inrEnabled: true,
+        sarEnabled: true,
+        sarRateNote: "Fixed Gulf GCC SAR conversion schedule",
+        unlimitedInrPrice: 6999,
+        unlimitedSarPrice: 319,
+        gold3mInrPrice: 2599,
+        gold3mSarPrice: 119,
+        assisted6mInrPrice: 9999,
+        assisted6mSarPrice: 449,
+      },
+      aiModel: {
+        modelName: "gemini-4-hydrogen",
+        aiApprovalEnabled: true,
+        aiRishtaEnabled: true,
+        autoApproveThreshold: 80,
+        duplicateSensitivity: 80,
+      },
+      autoCloseRules: {
+        inactiveDays: 180,
+        expiredPlanMinPercent: 35,
+        enabled: true,
+      },
+    },
+    memberNotes: [],
+    watiTemplates: [
+      {
+        id: "tpl_1",
+        name: "Wali Introduction Card",
+        body: "Assalamu Alaikum! On behalf of {{recipientName}}, we share a verified Qabiltoo rishta profile: {{displayName}} ({{memberCode}}), {{age}}y, {{city}}, {{education}}, {{profession}}. {{photoLine}} Reply on Qabiltoo to coordinate with Wali.",
+      },
+      {
+        id: "tpl_2",
+        name: "Assisted Match Proposal",
+        body: "Bismillah · Qabiltoo Assisted Desk recommends {{displayName}} ({{memberCode}}), {{age}}y from {{city}} ({{sectAndPractice}}). {{photoLine}} Let your counselor know if your family would like an introduction.",
+      },
+    ],
+  };
+}
+
+function hydrateSnapshot(raw: Partial<StoreSnapshot>): StoreSnapshot {
+  const base = buildInitialStore();
+  return {
+    ...base,
+    ...raw,
+    profiles: (raw.profiles || base.profiles).map((p, idx) => ({
+      ...p,
+      memberCode: p.memberCode || `QB${1001 + idx}`,
+      completionPercent: p.completionPercent ?? calculateProfileCompletionPercent(p),
+      approvalStatus: p.approvalStatus || (p.active ? "APPROVED" : "PENDING"),
+      otpVerified: p.otpVerified ?? true,
+      blockedContact: Boolean(p.blockedContact),
+      assistedOptIn: Boolean(p.assistedOptIn),
+      assistedPredictionScore: p.assistedPredictionScore ?? 50,
+      rejectedReason: p.rejectedReason || "",
+      autoCloseReason: p.autoCloseReason || "",
+      deletedAt: p.deletedAt ?? null,
+      autoClosedAt: p.autoClosedAt ?? null,
+      approvedByStaffId: p.approvedByStaffId ?? null,
+      approvedByName: p.approvedByName ?? null,
+      approvedAt: p.approvedAt ?? null,
+      lastLoginAt: p.lastLoginAt || p.updatedAt || Date.now(),
+      photoHash: p.photoHash || `phash_${p.id}`,
+      idNumberHash: p.idNumberHash || `idhash_${p.id}`,
+    })),
+    stories: (raw.stories || base.stories).map((s) => ({
+      ...s,
+      status: s.status || (s.approved ? "APPROVED" : "PENDING"),
+    })),
+    staffUsers: (() => {
+      const existing = raw.staffUsers || base.staffUsers;
+      const demoAllowed = process.env.DEMO_MODE === "true";
+      const filtered = existing.filter((s) => (!s.isDemo ? true : demoAllowed));
+      if (demoAllowed && !filtered.some((s) => s.staffId === "demo.admin")) {
+        const demoSeed = base.staffUsers.find((s) => s.staffId === "demo.admin");
+        if (demoSeed) filtered.push(demoSeed);
+      }
+      return filtered;
+    })(),
+    callBackRequests: raw.callBackRequests || base.callBackRequests,
+    planVisits: raw.planVisits || base.planVisits,
+    paymentOrders: raw.paymentOrders || base.paymentOrders,
+    supportMessages: raw.supportMessages || base.supportMessages,
+    aiScreenings: raw.aiScreenings || base.aiScreenings,
+    assistedPlans: raw.assistedPlans || base.assistedPlans,
+    assistedLogs: raw.assistedLogs || base.assistedLogs,
+    profileShares: raw.profileShares || base.profileShares,
+    callLogs: raw.callLogs || base.callLogs,
+    accessLogs: raw.accessLogs || base.accessLogs,
+    duplicateDecisions: raw.duplicateDecisions || base.duplicateDecisions,
+    socialComments: raw.socialComments || base.socialComments,
+    couponCodes: raw.couponCodes || base.couponCodes,
+    adminSettings: {
+      frontendPages: { ...base.adminSettings.frontendPages, ...(raw.adminSettings?.frontendPages || {}) },
+      payments: { ...base.adminSettings.payments, ...(raw.adminSettings?.payments || {}) },
+      aiModel: { ...base.adminSettings.aiModel, ...(raw.adminSettings?.aiModel || {}) },
+      autoCloseRules: { ...base.adminSettings.autoCloseRules, ...(raw.adminSettings?.autoCloseRules || {}) },
+    },
+    memberNotes: raw.memberNotes || [],
+    watiTemplates: raw.watiTemplates || base.watiTemplates,
   };
 }
 
@@ -1602,6 +2245,7 @@ class QabiltooDataStore {
   private pgReady = false;
   private readonly filePath = "/tmp/qabiltoo-dev-db.json";
   private memoryStore: StoreSnapshot | null = null;
+  private mutationQueue: Promise<unknown> = Promise.resolve();
 
   constructor() {
     const dbUrl = process.env.DATABASE_URL?.trim();
@@ -1641,13 +2285,13 @@ class QabiltooDataStore {
     if (this.pool) {
       await this.ensurePgSchema();
       const { rows } = await this.pool.query("SELECT payload FROM qabiltoo_kv_state WHERE id = $1", ["main"]);
-      if (rows[0]?.payload) return rows[0].payload as StoreSnapshot;
+      if (rows[0]?.payload) return hydrateSnapshot(rows[0].payload as Partial<StoreSnapshot>);
     }
-    if (this.memoryStore) return this.memoryStore;
+    if (this.memoryStore) return hydrateSnapshot(this.memoryStore);
     try {
       if (fs.existsSync(this.filePath)) {
         const raw = fs.readFileSync(this.filePath, "utf8");
-        const parsed = JSON.parse(raw) as StoreSnapshot;
+        const parsed = hydrateSnapshot(JSON.parse(raw) as Partial<StoreSnapshot>);
         this.memoryStore = parsed;
         return parsed;
       }
@@ -1674,15 +2318,19 @@ class QabiltooDataStore {
     try {
       fs.writeFileSync(this.filePath, JSON.stringify(snapshot), "utf8");
     } catch {
-      // Ephemeral memory fallback stays active if /tmp write is restricted
+      // Ephemeral memory fallback remains active if /tmp write is restricted
     }
   }
 
-  public async mutate<T>(fn: (store: StoreSnapshot) => T | Promise<T>): Promise<T> {
-    const store = await this.readStore();
-    const result = await fn(store);
-    await this.writeStore(store);
-    return result;
+  public mutate<T>(fn: (store: StoreSnapshot) => T | Promise<T>): Promise<T> {
+    const run = this.mutationQueue.then(async () => {
+      const store = await this.readStore();
+      const result = await fn(store);
+      await this.writeStore(store);
+      return result;
+    });
+    this.mutationQueue = run.catch(() => {});
+    return run;
   }
 }
 
@@ -1691,7 +2339,6 @@ export const db = new QabiltooDataStore();
 export function isAdminEmail(email: string): boolean {
   const normalized = email.trim().toLowerCase();
   if (!normalized) return false;
-  if (normalized === "admin@demo.qabiltoo.in") return true;
   const allowlist = (process.env.ADMIN_EMAILS || "")
     .split(",")
     .map((e) => e.trim().toLowerCase())
@@ -1741,7 +2388,7 @@ export function checkLockout(store: StoreSnapshot, identifier: string): {
     const mins = Math.max(1, Math.ceil((rec.lockedUntil - now) / 60000));
     return {
       allowed: false,
-      error: `Too many failed attempts (5/5). Locked for ${mins} minute(s) — use Forgot Password or try later.`,
+      error: `Too many failed attempts (5/5). Locked for ${mins} minute(s) — please try again later.`,
     };
   }
   if (now - rec.windowStart > 15 * 60 * 1000) {
@@ -1762,10 +2409,10 @@ export function recordFailedAuth(store: StoreSnapshot, identifier: string): stri
   rec.failedCount += 1;
   if (rec.failedCount >= 5) {
     rec.lockedUntil = now + 15 * 60 * 1000;
-    return "Too many failed attempts (5/5). Locked for 15 minutes — use Forgot Password or try later.";
+    return "Too many failed attempts (5/5). Locked for 15 minutes — please try again later.";
   }
   const rem = 5 - rec.failedCount;
-  return `Incorrect password. ${rem} attempt(s) remaining before temporary lockout.`;
+  return `Incorrect credentials. ${rem} attempt(s) remaining before temporary lockout.`;
 }
 
 export function resetAuthLockout(store: StoreSnapshot, identifier: string): void {
