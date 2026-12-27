@@ -506,9 +506,9 @@ export function AdminLayoutShell({
       <div className="h-14 px-4 flex items-center justify-between border-b border-white/10 shrink-0">
         <div className="flex items-center gap-2.5">
           <img
-            src="/assets/qabiltoo/ic_qabiltoo_rings_mark.png"
+            src="/assets/aistudio/WhatsApp_Image_2026-12-22_at_5.45.22_PM_f68b000a.jpeg"
             alt="Qabiltoo"
-            className="w-8 h-8 rounded-lg border border-amber-400/50"
+            className="w-8 h-8 rounded-lg object-cover bg-white border border-amber-400/50"
           />
           {!sidebarCollapsed && (
             <span className="font-bold text-base tracking-tight text-white">Qabiltoo</span>

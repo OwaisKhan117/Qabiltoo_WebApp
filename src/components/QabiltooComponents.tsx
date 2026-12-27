@@ -38,9 +38,9 @@ export function QabiltooBrandWordmark({ size = "md" }: { size?: "sm" | "md" | "l
   return (
     <span className="inline-flex items-center gap-2.5 shrink-0 whitespace-nowrap">
       <img
-        src="/assets/qabiltoo/ic_qabiltoo_rings_mark.png"
+        src="/assets/aistudio/WhatsApp_Image_2026-12-22_at_5.45.22_PM_f68b000a.jpeg"
         alt="Qabiltoo geometric emblem"
-        className={`${imgSize} rounded-lg object-cover border border-[var(--q-gold)]/40`}
+        className={`${imgSize} rounded-lg object-cover bg-white border border-[var(--q-gold)]/40`}
         referrerPolicy="no-referrer"
       />
       <span className={`font-serif-display font-bold tracking-tight text-[var(--q-primary)] ${textSize}`}>

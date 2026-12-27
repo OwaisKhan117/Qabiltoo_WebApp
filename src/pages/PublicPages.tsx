@@ -190,9 +190,9 @@ function QabiltooFooter() {
         <div className="space-y-3">
           <div className="flex items-center gap-2.5">
             <img
-              src="/assets/qabiltoo/ic_qabiltoo_rings_mark.png"
+              src="/assets/aistudio/WhatsApp_Image_2026-12-22_at_5.45.22_PM_f68b000a.jpeg"
               alt="Qabiltoo mark"
-              className="w-9 h-9 rounded-lg border border-[#D4AF37]/50"
+              className="w-9 h-9 rounded-lg object-cover bg-white border border-[#D4AF37]/50"
             />
             <span className="font-serif-display text-2xl font-bold text-white">Qabiltoo</span>
           </div>

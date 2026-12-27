@@ -125,9 +125,9 @@ export function AdminLoginPage({
           <div className="flex items-center justify-between border-b border-slate-100 pb-4">
             <div className="flex items-center gap-3">
               <img
-                src="/assets/qabiltoo/ic_qabiltoo_rings_mark.png"
+                src="/assets/aistudio/WhatsApp_Image_2026-12-22_at_5.45.22_PM_f68b000a.jpeg"
                 alt="Qabiltoo"
-                className="w-10 h-10 rounded-lg border border-amber-400/50"
+                className="w-10 h-10 rounded-lg object-cover bg-white border border-amber-400/50"
               />
               <div>
                 <h1 className="text-lg font-bold tracking-tight text-[#161B33]">Qabiltoo Admin Login</h1>
