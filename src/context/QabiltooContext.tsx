@@ -19,6 +19,8 @@ import {
   type ValidatedIdDocument,
   type VerificationQueueItem,
 } from "../types/qabiltoo";
+import { signInWithFirebaseGoogle, signOutFirebase, syncSignedInMemberToFirestore } from "../firebase";
+import { useFirebaseAuth } from "./FirebaseContext";
 
 export function useDocumentMeta(options: {
   title: string;
@@ -170,6 +172,7 @@ interface QabiltooContextValue {
 const QabiltooContext = createContext<QabiltooContextValue | null>(null);
 
 export function QabiltooProvider({ children }: { children: React.ReactNode }) {
+  const { authReady, firebaseUser } = useFirebaseAuth();
   const [darkTheme, setDarkTheme] = useState<boolean>(() => {
     try {
       return localStorage.getItem("qabiltoo_theme") === "dark";
@@ -449,9 +452,20 @@ export function QabiltooProvider({ children }: { children: React.ReactNode }) {
   );
 
   const startGoogleSignIn = useCallback(async () => {
-    const res = await apiFetch<{ url: string }>("/api/auth/google/url");
-    window.location.assign(res.url);
-  }, [apiFetch]);
+    const fbCred = await signInWithFirebaseGoogle();
+    const res = await apiFetch<{ sessionToken?: string }>("/api/auth/firebase-session", {
+      method: "POST",
+      body: JSON.stringify({ idToken: fbCred.idToken }),
+    });
+    if (res.sessionToken) sessionTokenRef.current = res.sessionToken;
+    await refreshState();
+    if (fbCred.email) {
+      await syncSignedInMemberToFirestore({
+        displayName: fbCred.displayName,
+        contactEmail: fbCred.email,
+      });
+    }
+  }, [apiFetch, refreshState]);
 
   const forgotPassword = useCallback(
     async (email: string) => {
@@ -495,6 +509,7 @@ export function QabiltooProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     await apiFetch("/api/auth/signout", { method: "POST" });
+    await signOutFirebase().catch(() => {});
     sessionTokenRef.current = null;
     setUser(null);
     setMyProfile(null);
@@ -505,6 +520,7 @@ export function QabiltooProvider({ children }: { children: React.ReactNode }) {
 
   const deleteAccount = useCallback(async () => {
     await apiFetch("/api/auth/delete-account", { method: "DELETE" });
+    await signOutFirebase().catch(() => {});
     sessionTokenRef.current = null;
     setUser(null);
     setMyProfile(null);
@@ -515,10 +531,36 @@ export function QabiltooProvider({ children }: { children: React.ReactNode }) {
   const saveMyProfile = useCallback(
     async (payload: Record<string, unknown>) => {
       await apiFetch("/api/profile", { method: "POST", body: JSON.stringify(payload) });
+      if (authReady && firebaseUser?.uid && firebaseUser.emailVerified) {
+        await syncSignedInMemberToFirestore({
+          displayName: typeof payload.fullName === "string" ? payload.fullName.split(" ")[0] : undefined,
+          age: typeof payload.age === "number" ? payload.age : undefined,
+          gender: typeof payload.gender === "string" ? payload.gender : undefined,
+          city: typeof payload.city === "string" ? payload.city : undefined,
+          state: typeof payload.state === "string" ? payload.state : undefined,
+          country: typeof payload.country === "string" ? payload.country : undefined,
+          sect: typeof payload.sect === "string" ? payload.sect : undefined,
+          maslak: typeof payload.maslak === "string" ? payload.maslak : undefined,
+          religiousLevel: typeof payload.religiousLevel === "string" ? payload.religiousLevel : undefined,
+          maritalStatus: typeof payload.maritalStatus === "string" ? payload.maritalStatus : undefined,
+          motherTongue: typeof payload.motherTongue === "string" ? payload.motherTongue : undefined,
+          profession: typeof payload.profession === "string" ? payload.profession : undefined,
+          education: typeof payload.education === "string" ? payload.education : undefined,
+          bio: typeof payload.bio === "string" ? payload.bio : undefined,
+          photoPrivacy: typeof payload.photoPrivacy === "string" ? payload.photoPrivacy : undefined,
+          contactEmail: typeof payload.contactEmail === "string" ? payload.contactEmail : firebaseUser.email || undefined,
+          contactPhone: typeof payload.contactPhone === "string" ? payload.contactPhone : undefined,
+          waliName: typeof payload.waliName === "string" ? payload.waliName : undefined,
+          waliPhone: typeof payload.waliPhone === "string" ? payload.waliPhone : undefined,
+          waliRelation: typeof payload.waliRelation === "string" ? payload.waliRelation : undefined,
+          includeWaliFromStart:
+            typeof payload.includeWaliFromStart === "boolean" ? payload.includeWaliFromStart : undefined,
+        });
+      }
       await refreshState();
       setStatusBanner("Profile saved successfully.");
     },
-    [apiFetch, refreshState],
+    [apiFetch, authReady, firebaseUser, refreshState],
   );
 
   const updateMyPhotosAndPrivacy = useCallback(

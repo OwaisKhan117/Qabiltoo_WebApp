@@ -1,0 +1,379 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Core Firebase user account metadata with non-elevated member role.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["member"],
+          "description": "Fixed client role; admins are managed separately in /admins."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Publicly safe first name or masked display name."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of account creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["uid", "role", "displayName", "createdAt", "updatedAt"]
+    },
+    "PrivateContact": {
+      "title": "PrivateContact",
+      "description": "Owner-only PII and Wali guardian contact details stored in a split private subcollection.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "Owner UID matching parent user document."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "description": "Private member email address."
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Private E.164 or formatted phone number."
+        },
+        "waliName": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Guardian/Wali full name."
+        },
+        "waliPhone": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Guardian/Wali phone number."
+        },
+        "waliRelation": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Relationship of the Wali/guardian."
+        },
+        "includeWaliFromStart": {
+          "type": "boolean",
+          "description": "Whether Wali chaperone mode starts active."
+        },
+        "selectedPlan": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Current plan code."
+        },
+        "membershipStatus": {
+          "type": "string",
+          "enum": ["FREE", "ACTIVE", "EXPIRED"],
+          "description": "Server-controlled membership status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "email", "membershipStatus", "createdAt", "updatedAt"]
+    },
+    "MemberProfile": {
+      "title": "MemberProfile",
+      "description": "PII-free matrimonial discovery profile for verified Qabiltoo members.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "age": {
+          "type": "integer"
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["MALE", "FEMALE"]
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "state": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "country": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "sect": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "maslak": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "religiousLevel": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "maritalStatus": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "motherTongue": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "profession": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "education": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "photoPrivacy": {
+          "type": "string",
+          "enum": ["private", "mutual_only", "all_verified"]
+        },
+        "membershipTier": {
+          "type": "string",
+          "enum": ["Free", "Unlimited"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "age",
+        "gender",
+        "city",
+        "country",
+        "photoPrivacy",
+        "membershipTier",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ShortlistEntry": {
+      "title": "ShortlistEntry",
+      "description": "Owner-scoped shortlisted profile bookmark.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "targetProfileId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "targetProfileId", "createdAt"]
+    },
+    "Proposal": {
+      "title": "Proposal",
+      "description": "Halal Nikah proposal between two verified members.",
+      "type": "object",
+      "properties": {
+        "fromUid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "toUid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "ACCEPTED", "DECLINED"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["fromUid", "toUid", "note", "status", "createdAt", "updatedAt"]
+    },
+    "GuardianNote": {
+      "title": "GuardianNote",
+      "description": "Private owner-scoped family/Wali notes for Nikah planning.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "title", "body", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Server-managed administrator role lookup record.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "role": {
+          "type": "string",
+          "enum": ["super_admin", "admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "role", "createdAt"]
+    },
+    "SuccessStory": {
+      "title": "SuccessStory",
+      "description": "Admin-approved Blessed Union testimonial free of private PII.",
+      "type": "object",
+      "properties": {
+        "coupleNames": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "quote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "country": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "approved": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["coupleNames", "title", "quote", "city", "country", "approved", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Authenticated member root account document."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/PrivateContact" },
+      "description": "Owner-only PII document storing email, phone, and Wali contact."
+    },
+    "/users/{userId}/shortlists/{targetProfileId}": {
+      "schema": { "$ref": "#/entities/ShortlistEntry" },
+      "description": "Owner-only shortlisted profile references."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/GuardianNote" },
+      "description": "Owner-only family/Wali Nikah notes."
+    },
+    "/profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/MemberProfile" },
+      "description": "PII-free discovery profiles readable by verified signed-in members."
+    },
+    "/proposals/{proposalId}": {
+      "schema": { "$ref": "#/entities/Proposal" },
+      "description": "Nikah proposal documents between sender (fromUid) and recipient (toUid)."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted DB-backed admin directory used for RBAC checks."
+    },
+    "/stories/{storyId}": {
+      "schema": { "$ref": "#/entities/SuccessStory" },
+      "description": "Admin-approved Blessed Union success stories."
+    }
+  }
+}

@@ -1,0 +1,422 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // 3. Entity Validation Blueprints (never call existing() or diff() here)
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll(['uid', 'role', 'displayName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'role', 'displayName', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        data.uid == request.auth.uid &&
+        data.role == 'member' &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 80 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidPrivateContact(data, userId) {
+      return data.keys().hasAll(['userId', 'email', 'membershipStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'userId',
+          'email',
+          'phone',
+          'waliName',
+          'waliPhone',
+          'waliRelation',
+          'includeWaliFromStart',
+          'selectedPlan',
+          'membershipStatus',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.userId == userId &&
+        data.userId == request.auth.uid &&
+        data.email is string &&
+        data.email.size() >= 3 &&
+        data.email.size() <= 160 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 32)) &&
+        (!('waliName' in data) || (data.waliName is string && data.waliName.size() <= 80)) &&
+        (!('waliPhone' in data) || (data.waliPhone is string && data.waliPhone.size() <= 32)) &&
+        (!('waliRelation' in data) || (data.waliRelation is string && data.waliRelation.size() <= 40)) &&
+        (!('includeWaliFromStart' in data) || data.includeWaliFromStart is bool) &&
+        (!('selectedPlan' in data) || (data.selectedPlan is string && data.selectedPlan.size() <= 64)) &&
+        data.membershipStatus in ['FREE', 'ACTIVE', 'EXPIRED'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidMemberProfile(data, profileId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'displayName',
+          'age',
+          'gender',
+          'city',
+          'country',
+          'photoPrivacy',
+          'membershipTier',
+          'active',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'displayName',
+          'age',
+          'gender',
+          'city',
+          'state',
+          'country',
+          'sect',
+          'maslak',
+          'religiousLevel',
+          'maritalStatus',
+          'motherTongue',
+          'profession',
+          'education',
+          'bio',
+          'photoPrivacy',
+          'membershipTier',
+          'active',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == profileId &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 80 &&
+        data.age is int &&
+        data.age >= 18 &&
+        data.age <= 90 &&
+        data.gender in ['MALE', 'FEMALE'] &&
+        data.city is string &&
+        data.city.size() >= 1 &&
+        data.city.size() <= 80 &&
+        (!('state' in data) || (data.state is string && data.state.size() <= 80)) &&
+        data.country is string &&
+        data.country.size() >= 1 &&
+        data.country.size() <= 80 &&
+        (!('sect' in data) || (data.sect is string && data.sect.size() <= 40)) &&
+        (!('maslak' in data) || (data.maslak is string && data.maslak.size() <= 40)) &&
+        (!('religiousLevel' in data) || (data.religiousLevel is string && data.religiousLevel.size() <= 40)) &&
+        (!('maritalStatus' in data) || (data.maritalStatus is string && data.maritalStatus.size() <= 40)) &&
+        (!('motherTongue' in data) || (data.motherTongue is string && data.motherTongue.size() <= 40)) &&
+        (!('profession' in data) || (data.profession is string && data.profession.size() <= 80)) &&
+        (!('education' in data) || (data.education is string && data.education.size() <= 60)) &&
+        (!('bio' in data) || (data.bio is string && data.bio.size() <= 1000)) &&
+        data.photoPrivacy in ['private', 'mutual_only', 'all_verified'] &&
+        data.membershipTier in ['Free', 'Unlimited'] &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidShortlistEntry(data, userId, targetProfileId) {
+      return data.keys().hasAll(['ownerId', 'targetProfileId', 'createdAt']) &&
+        data.keys().hasOnly(['ownerId', 'targetProfileId', 'createdAt']) &&
+        isValidId(data.ownerId) &&
+        isValidId(data.targetProfileId) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.targetProfileId == targetProfileId &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time;
+    }
+
+    function isValidGuardianNote(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'body', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'title', 'body', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == userId &&
+        data.ownerId == request.auth.uid &&
+        data.title is string &&
+        data.title.size() >= 1 &&
+        data.title.size() <= 120 &&
+        data.body is string &&
+        data.body.size() <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidProposal(data) {
+      return data.keys().hasAll(['fromUid', 'toUid', 'note', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['fromUid', 'toUid', 'note', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.fromUid) &&
+        isValidId(data.toUid) &&
+        data.fromUid != data.toUid &&
+        data.note is string &&
+        data.note.size() <= 500 &&
+        data.status in ['PENDING', 'ACCEPTED', 'DECLINED'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidSuccessStory(data) {
+      return data.keys().hasAll(['coupleNames', 'title', 'quote', 'city', 'country', 'approved', 'createdAt']) &&
+        data.keys().hasOnly(['coupleNames', 'title', 'quote', 'city', 'country', 'approved', 'createdAt']) &&
+        data.coupleNames is string &&
+        data.coupleNames.size() >= 2 &&
+        data.coupleNames.size() <= 120 &&
+        data.title is string &&
+        data.title.size() >= 2 &&
+        data.title.size() <= 160 &&
+        data.quote is string &&
+        data.quote.size() <= 400 &&
+        data.city is string &&
+        data.city.size() <= 80 &&
+        data.country is string &&
+        data.country.size() <= 80 &&
+        data.approved is bool &&
+        data.createdAt is timestamp;
+    }
+
+    // 4. Collection Rules
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list, create, update, delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isVerifiedUser() && (existing().uid == request.auth.uid || isAdmin());
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserAccount(incoming(), userId) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(userId) &&
+        isVerifiedUser() &&
+        isValidUserAccount(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().role == existing().role &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // Split Private PII Subcollection (email, phone, Wali contact)
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'contact' && (isOwner(userId) || isAdmin());
+        allow list: if isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
+        allow create: if isValidId(userId) &&
+          isValidId(docId) &&
+          docId == 'contact' &&
+          isOwner(userId) &&
+          isValidPrivateContact(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().membershipStatus == 'FREE' &&
+          parentUserExists(userId);
+        allow update: if isValidId(userId) &&
+          isValidId(docId) &&
+          docId == 'contact' &&
+          isVerifiedUser() &&
+          isValidPrivateContact(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          parentUserExists(userId) && (
+            isAdmin() ||
+            (
+              isOwner(userId) &&
+              incoming().membershipStatus == existing().membershipStatus &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'email',
+                'phone',
+                'waliName',
+                'waliPhone',
+                'waliRelation',
+                'includeWaliFromStart',
+                'selectedPlan',
+                'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Owner-scoped Shortlists (Master Gate + Profile Existence Check)
+      match /shortlists/{targetProfileId} {
+        allow get: if isValidId(userId) && isValidId(targetProfileId) && (isOwner(userId) || isAdmin());
+        allow list: if isVerifiedUser() && (existing().ownerId == request.auth.uid || isAdmin());
+        allow create: if isValidId(userId) &&
+          isValidId(targetProfileId) &&
+          isOwner(userId) &&
+          isValidShortlistEntry(incoming(), userId, targetProfileId) &&
+          parentUserExists(userId) &&
+          exists(/databases/$(database)/documents/profiles/$(targetProfileId));
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(targetProfileId) && (isOwner(userId) || isAdmin());
+      }
+
+      // Owner-scoped Guardian/Wali Notes
+      match /notes/{noteId} {
+        allow get: if isValidId(userId) && isValidId(noteId) && (isOwner(userId) || isAdmin());
+        allow list: if isVerifiedUser() && (existing().ownerId == request.auth.uid || isAdmin());
+        allow create: if isValidId(userId) &&
+          isValidId(noteId) &&
+          isOwner(userId) &&
+          isValidGuardianNote(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          parentUserExists(userId);
+        allow update: if isValidId(userId) &&
+          isValidId(noteId) &&
+          isVerifiedUser() &&
+          isValidGuardianNote(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          parentUserExists(userId) && (
+            isAdmin() ||
+            (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'updatedAt']))
+          );
+        allow delete: if isValidId(userId) && isValidId(noteId) && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    // PII-free Discovery Profiles
+    match /profiles/{profileId} {
+      allow get: if isValidId(profileId) && isVerifiedUser() && (
+        existing().active == true || existing().ownerId == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        existing().active == true || existing().ownerId == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(profileId) &&
+        isOwner(profileId) &&
+        incoming().ownerId == request.auth.uid &&
+        isValidMemberProfile(incoming(), profileId) &&
+        incoming().membershipTier == 'Free' &&
+        incoming().createdAt == request.time &&
+        parentUserExists(profileId);
+      allow update: if isValidId(profileId) &&
+        isVerifiedUser() &&
+        isValidMemberProfile(incoming(), profileId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (
+            isOwner(profileId) &&
+            incoming().membershipTier == existing().membershipTier &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'age',
+              'gender',
+              'city',
+              'state',
+              'country',
+              'sect',
+              'maslak',
+              'religiousLevel',
+              'maritalStatus',
+              'motherTongue',
+              'profession',
+              'education',
+              'bio',
+              'photoPrivacy',
+              'active',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(profileId) && (isOwner(profileId) || isAdmin());
+    }
+
+    // Proposals (Tiered Sender/Recipient Actions + Terminal State Lock)
+    match /proposals/{proposalId} {
+      allow get: if isValidId(proposalId) && isVerifiedUser() && (
+        existing().fromUid == request.auth.uid ||
+        existing().toUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        existing().fromUid == request.auth.uid ||
+        existing().toUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isValidId(proposalId) &&
+        isVerifiedUser() &&
+        isValidProposal(incoming()) &&
+        incoming().fromUid == request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/profiles/$(incoming().fromUid)) &&
+        exists(/databases/$(database)/documents/profiles/$(incoming().toUid));
+      allow update: if isValidId(proposalId) &&
+        isVerifiedUser() &&
+        isValidProposal(incoming()) &&
+        incoming().fromUid == existing().fromUid &&
+        incoming().toUid == existing().toUid &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (
+            // Terminal State Lock: only PENDING proposals can transition to ACCEPTED or DECLINED by recipient
+            existing().status == 'PENDING' &&
+            existing().toUid == request.auth.uid &&
+            incoming().status in ['ACCEPTED', 'DECLINED'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(proposalId) && (
+        isAdmin() ||
+        (isVerifiedUser() && existing().fromUid == request.auth.uid && existing().status == 'PENDING')
+      );
+    }
+
+    // Blessed Union Success Stories (Admin-managed, verified member readable when approved)
+    match /stories/{storyId} {
+      allow get: if isValidId(storyId) && isVerifiedUser() && (existing().approved == true || isAdmin());
+      allow list: if isVerifiedUser() && (existing().approved == true || isAdmin());
+      allow create: if isValidId(storyId) && isAdmin() && isValidSuccessStory(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(storyId) && isAdmin() && isValidSuccessStory(incoming()) &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(storyId) && isAdmin();
+    }
+  }
+}

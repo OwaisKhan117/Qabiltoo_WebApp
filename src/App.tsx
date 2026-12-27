@@ -6,6 +6,8 @@ import {
   QabiltooBrandWordmark,
   UnlimitedUpgradeDialog,
 } from "./components/QabiltooComponents";
+import { FirebaseErrorBoundary } from "./components/FirebaseErrorBoundary";
+import { FirebaseProvider } from "./context/FirebaseContext";
 import { QabiltooProvider, useQabiltoo } from "./context/QabiltooContext";
 import { AuthScreen, MandatoryPasswordSetupScreen, RegisterWizardScreen } from "./pages/AuthPages";
 import { MatchAssistantPage } from "./pages/MatchAssistantAndAdminPages";
@@ -272,10 +274,14 @@ function AppRoutes() {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <QabiltooProvider>
-        <AppRoutes />
-      </QabiltooProvider>
-    </BrowserRouter>
+    <FirebaseErrorBoundary>
+      <BrowserRouter>
+        <FirebaseProvider>
+          <QabiltooProvider>
+            <AppRoutes />
+          </QabiltooProvider>
+        </FirebaseProvider>
+      </BrowserRouter>
+    </FirebaseErrorBoundary>
   );
 }

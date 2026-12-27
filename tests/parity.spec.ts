@@ -25,7 +25,7 @@ test.describe("Qabiltoo Website Parity & Responsive Verification", () => {
       page.on("pageerror", (err) => consoleErrors.push(err.message));
 
       await page.setViewportSize({ width: vp.width, height: vp.height });
-      await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
+      await page.goto(`${BASE_URL}/`, { waitUntil: "domcontentloaded" });
 
       await expect(page.getByRole("heading", { name: /Blessed Nikah/i })).toBeVisible();
       await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /index, follow/);
@@ -38,7 +38,7 @@ test.describe("Qabiltoo Website Parity & Responsive Verification", () => {
       await page.screenshot({ path: `test-results/landing-${vp.name}.png`, fullPage: false });
 
       // Navigate via URL to Explore & Pricing pages and check browser back/forward
-      await page.goto(`${BASE_URL}/pricing`, { waitUntil: "networkidle" });
+      await page.goto(`${BASE_URL}/pricing`, { waitUntil: "domcontentloaded" });
       await expect(page.getByRole("heading", { name: /Transparent, dignified plans/i })).toBeVisible();
       await page.goBack();
       await expect(page).toHaveURL(`${BASE_URL}/`);
@@ -66,7 +66,7 @@ test.describe("Qabiltoo Website Parity & Responsive Verification", () => {
   }) => {
     const uniqueEmail = `e2e.bride.${Date.now()}@qabiltoo.test`;
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto(`${BASE_URL}/signup`, { waitUntil: "networkidle" });
+    await page.goto(`${BASE_URL}/signup`, { waitUntil: "domcontentloaded" });
 
     // Private auth route must be noindex
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
@@ -134,7 +134,7 @@ test.describe("Qabiltoo Website Parity & Responsive Verification", () => {
 
   test("Footer Admin Login link opens /a3b1 with noindex and clean branding", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
+    await page.goto(`${BASE_URL}/`, { waitUntil: "domcontentloaded" });
     await page.getByRole("link", { name: "Admin Login" }).click();
     await expect(page).toHaveURL(`${BASE_URL}/a3b1`);
     await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);

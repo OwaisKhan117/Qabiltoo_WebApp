@@ -45,7 +45,7 @@ test.describe("Qabiltoo Admin Security, RBAC, Pages & Razorpay Webhook", () => {
       adminPath: string;
     };
     if (!meta.demoMode) {
-      await page.goto(`${BASE_URL}${meta.adminPath}`, { waitUntil: "networkidle" });
+      await page.goto(`${BASE_URL}${meta.adminPath}`, { waitUntil: "domcontentloaded" });
       await expect(page.getByTestId("demo-login-box")).toHaveCount(0);
 
       const demoAttempt = await request.post(`${BASE_URL}/api/admin/auth/login`, {
@@ -118,7 +118,7 @@ test.describe("Qabiltoo Admin Security, RBAC, Pages & Razorpay Webhook", () => {
 
     // Log into UI via /a3b1 as Super Admin
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto(`${BASE_URL}${meta.adminPath}`, { waitUntil: "networkidle" });
+    await page.goto(`${BASE_URL}${meta.adminPath}`, { waitUntil: "domcontentloaded" });
     await page.getByPlaceholder("staff.id or staff@example.test").fill(superStaffId);
     await page.locator('input[type="password"]').fill(superPass);
     await page.getByRole("button", { name: "Sign In to Admin" }).click();
@@ -161,7 +161,7 @@ test.describe("Qabiltoo Admin Security, RBAC, Pages & Razorpay Webhook", () => {
     await expect(page.getByRole("heading", { name: "SEND PROFILE ON WATI", exact: true })).toBeVisible();
 
     // Navigate to /message/unseen two-pane layout
-    await page.goto(`${BASE_URL}/message/unseen`, { waitUntil: "networkidle" });
+    await page.goto(`${BASE_URL}/message/unseen`, { waitUntil: "domcontentloaded" });
     await expect(page.getByRole("heading", { name: "UNSEEN MESSAGES", exact: true })).toBeVisible();
     await expect(page.getByText("Select A Member")).toBeVisible();
 

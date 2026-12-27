@@ -718,6 +718,91 @@ app.get("/api/auth/google/callback", async (req, res) => {
   }
 });
 
+app.post("/api/auth/firebase-session", async (req, res) => {
+  const idToken = String(req.body?.idToken || "").trim();
+  if (!idToken || idToken.length > 8192) {
+    res.status(400).json({ error: "Missing Firebase ID token." });
+    return;
+  }
+
+  let firebaseApiKey = process.env.FIREBASE_WEB_API_KEY?.trim() || "";
+  if (!firebaseApiKey) {
+    try {
+      const cfgPath = path.join(__dirname, "firebase-applet-config.json");
+      if (fs.existsSync(cfgPath)) {
+        const parsed = JSON.parse(fs.readFileSync(cfgPath, "utf8")) as { apiKey?: string };
+        firebaseApiKey = String(parsed.apiKey || "").trim();
+      }
+    } catch {
+      firebaseApiKey = "";
+    }
+  }
+
+  if (!firebaseApiKey) {
+    res.status(503).json({ error: "Firebase client configuration is unavailable." });
+    return;
+  }
+
+  try {
+    const lookupRes = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseApiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idToken }),
+      },
+    );
+    const lookupJson = (await lookupRes.json()) as {
+      users?: Array<{ localId?: string; email?: string; emailVerified?: boolean; displayName?: string }>;
+      error?: { message?: string };
+    };
+    const fbUser = lookupJson.users?.[0];
+    const email = (fbUser?.email || "").trim().toLowerCase();
+    if (!lookupRes.ok || !fbUser?.localId || !email) {
+      res.status(401).json({ error: "Invalid or expired Firebase Google session." });
+      return;
+    }
+
+    const user = await db.mutate((store) => {
+      let existing = store.users.find((u) => u.email.toLowerCase() === email);
+      if (!existing) {
+        existing = {
+          id: `usr_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`,
+          email,
+          phone: "",
+          emailVerified: Boolean(fbUser.emailVerified),
+          passwordHash: null,
+          googleLinked: true,
+          isAdmin: isAdminEmail(email),
+          createdAt: Date.now(),
+        };
+        store.users.push(existing);
+      } else {
+        existing.googleLinked = true;
+        existing.emailVerified = existing.emailVerified || Boolean(fbUser.emailVerified);
+      }
+      return existing;
+    });
+
+    const token = signSessionToken({ uid: user.id, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 });
+    setAuthCookie(req, res, token);
+    res.json({
+      sessionToken: token,
+      user: {
+        id: user.id,
+        email: user.email,
+        phone: user.phone,
+        emailVerified: user.emailVerified,
+        hasPasswordHash: Boolean(user.passwordHash),
+        isAdmin: user.isAdmin,
+        googleLinked: user.googleLinked,
+      },
+    });
+  } catch {
+    res.status(502).json({ error: "Could not verify Firebase authentication." });
+  }
+});
+
 app.post("/api/auth/set-password", async (req, res) => {
   const user = await requireAuth(req, res);
   if (!user) return;
